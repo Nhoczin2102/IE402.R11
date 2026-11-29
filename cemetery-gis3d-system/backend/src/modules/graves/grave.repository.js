@@ -178,8 +178,9 @@ const findGraveTemplateById = async (maMauMo, executor = db) => {
   return rows[0] || null;
 };
 
-const findZoneSrid = async (maPhanKhu, executor = db) => {
-  const sql = `SELECT ma_phan_khu, ST_SRID(geom_3d) AS srid FROM phan_khu WHERE ma_phan_khu = $1;`;
+const findZoneSrid = async (maPhanKhu, executor = db, lockForUpdate = false) => {
+  const lockClause = lockForUpdate ? ' FOR UPDATE' : '';
+  const sql = `SELECT ma_phan_khu, ST_SRID(geom_3d) AS srid FROM phan_khu WHERE ma_phan_khu = $1${lockClause};`;
   const { rows } = await executor.query(sql, [maPhanKhu]);
   return rows[0] || null;
 };
@@ -188,7 +189,7 @@ const validateCandidateLot = async (
   { maPhanKhu, centerX, centerZ, lengthM, widthM, elevationZ, minClearance },
   client
 ) => {
-  const zoneInfo = await findZoneSrid(maPhanKhu, client);
+  const zoneInfo = await findZoneSrid(maPhanKhu, client, true);
   if (!zoneInfo) {
     return {
       zoneExists: false,
@@ -198,6 +199,7 @@ const validateCandidateLot = async (
       overlappingLots: [],
       tooCloseLots: [],
       bufferViolations: [],
+      roadViolations: [],
     };
   }
 
@@ -266,16 +268,39 @@ const validateCandidateLot = async (
       ) AS khoang_cach_3d
     FROM ha_tang ht
     CROSS JOIN candidate c
-    WHERE ST_Intersects(
+    WHERE ht.ban_kinh_cach_ly > 0
+      AND ST_Intersects(
       ${toMeterExpr('c.geom')},
       ST_Buffer(${toMeterExpr('ht.geom_3d')}, ht.ban_kinh_cach_ly)
     );
   `;
 
-  const [containmentRes, neighborRes, bufferRes] = await Promise.all([
+  const roadBufferSql = `
+    ${candidateCte}
+    SELECT
+      td.ma_tuyen_duong,
+      td.ten_tuyen_duong,
+      td.chieu_rong_duong,
+      ROUND(
+        ST_Distance(
+          ${toMeterExpr('td.geom_3d')},
+          ${toMeterExpr('c.geom')}
+        )::numeric,
+        2
+      ) AS khoang_cach_tim_duong_m
+    FROM tuyen_giao_thong td
+    CROSS JOIN candidate c
+    WHERE ST_Intersects(
+      ${toMeterExpr('c.geom')},
+      ST_Buffer(${toMeterExpr('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0 + 0.6)
+    );
+  `;
+
+  const [containmentRes, neighborRes, bufferRes, roadBufferRes] = await Promise.all([
     client.query(containmentSql, [centerX, centerZ, halfL, halfW, elevationZ, maPhanKhu]),
     client.query(neighborSql, [centerX, centerZ, halfL, halfW, elevationZ]),
     client.query(bufferSql, [centerX, centerZ, halfL, halfW, elevationZ]),
+    client.query(roadBufferSql, [centerX, centerZ, halfL, halfW, elevationZ]),
   ]);
 
   const row = containmentRes.rows[0] || {};
@@ -291,6 +316,7 @@ const validateCandidateLot = async (
       (n) => !n.is_intersecting && Number(n.khoang_cach_3d) < Number(minClearance)
     ),
     bufferViolations: bufferRes.rows,
+    roadViolations: roadBufferRes.rows,
   };
 };
 
@@ -351,17 +377,30 @@ const insertGraveLot = async (
   return rows[0];
 };
 
+const resolveAdjacentRelationType = async (client) => {
+  const checkSql = `
+    SELECT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'quan_he_topology'::regclass
+        AND pg_get_constraintdef(oid) LIKE '%KE_NHAU_LODAT%'
+    ) AS uses_vn_code;
+  `;
+  const { rows } = await client.query(checkSql);
+  return rows[0]?.uses_vn_code ? TOPOLOGY_RELATION_TYPES.ADJACENT_LOT : 'ADJACENT';
+};
+
 const insertAdjacentTopologyRelation = async (
   { maLoDatGoc, maLoDatKeCan, khoangCach3d, hopLe },
   client
 ) => {
+  const relationType = await resolveAdjacentRelationType(client);
   const sql = `
     INSERT INTO quan_he_topology (
       ma_lo_dat_goc, ma_lo_dat_ke_can, loai_quan_he, khoang_cach_3d, hop_le_quy_hoach
     )
-    VALUES ($1, $2, '${TOPOLOGY_RELATION_TYPES.ADJACENT_LOT}', $3, $4);
+    VALUES ($1, $2, $3, $4, $5);
   `;
-  await client.query(sql, [maLoDatGoc, maLoDatKeCan, khoangCach3d, hopLe]);
+  await client.query(sql, [maLoDatGoc, maLoDatKeCan, relationType, khoangCach3d, hopLe]);
 };
 
 const findGraveStatusForUpdate = async (maLoDat, client) => {

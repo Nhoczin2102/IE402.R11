@@ -14,9 +14,10 @@ const inspectGraveTopology = async (maLoDat, searchRadiusMeters = 10) => {
     throw new AppError(`Không tìm thấy lô mộ "${maLoDat}" để kiểm tra topology.`, 404, 'GRAVE_NOT_FOUND');
   }
 
-  const [adjacentLots, infrastructureBuffers] = await Promise.all([
+  const [adjacentLots, infrastructureBuffers, roadBuffers] = await Promise.all([
     topologyRepository.checkAdjacentLots(maLoDat, searchRadiusMeters),
     topologyRepository.checkInfrastructureBuffers(maLoDat),
+    topologyRepository.checkRoadCorridorBuffers(maLoDat),
   ]);
 
   const neighborDetails = adjacentLots.map((n) => {
@@ -47,14 +48,23 @@ const inspectGraveTopology = async (maLoDat, searchRadiusMeters = 10) => {
 
   const isContained = Boolean(containment.is_contained_in_zone && containment.is_within_zone);
   const hasNeighborViolation = neighborDetails.some((n) => !n.hop_le_khoang_cach);
+  const roadDetails = roadBuffers.map((r) => ({
+    ma_tuyen_duong: r.ma_tuyen_duong,
+    ten_tuyen_duong: r.ten_tuyen_duong,
+    chieu_rong_duong_m: Number(r.chieu_rong_duong),
+    khoang_cach_mep_duong_m: Number(r.khoang_cach_mep_duong_m),
+    vi_pham_hanh_lang_duong: Boolean(r.violates_road_buffer),
+  }));
+
   const hasBufferViolation = bufferDetails.some((b) => b.vi_pham_vung_dem);
+  const hasRoadViolation = roadDetails.some((r) => r.vi_pham_hanh_lang_duong);
 
   return {
     ma_lo_dat: containment.ma_lo_dat,
     ma_phan_khu: ZONE_CODE_TO_UI_LABEL[containment.ma_phan_khu] || containment.ma_phan_khu,
     ma_phan_khu_goc: containment.ma_phan_khu,
     ten_phan_khu: containment.ten_phan_khu,
-    hop_le_tong_the: isContained && !hasNeighborViolation && !hasBufferViolation,
+    hop_le_tong_the: isContained && !hasNeighborViolation && !hasBufferViolation && !hasRoadViolation,
     containment: {
       is_contained_in_zone: Boolean(containment.is_contained_in_zone),
       is_within_zone: Boolean(containment.is_within_zone),
@@ -71,15 +81,22 @@ const inspectGraveTopology = async (maLoDat, searchRadiusMeters = 10) => {
       co_vi_pham: hasBufferViolation,
       chi_tiet: bufferDetails,
     },
+    road_buffer: {
+      co_vi_pham: hasRoadViolation,
+      le_an_toan_toi_thieu_m: 0.6,
+      chi_tiet: roadDetails,
+    },
   };
 };
 
 const runFullTopologyAudit = async () => {
   const raw = await topologyRepository.auditAllTopology();
+  const roadViolations = raw.roadViolations || [];
   const totalViolations =
     raw.containmentViolations.length +
     raw.overlapViolations.length +
-    raw.bufferViolations.length;
+    raw.bufferViolations.length +
+    roadViolations.length;
 
   return {
     hop_le_toan_khu: totalViolations === 0,
@@ -87,6 +104,7 @@ const runFullTopologyAudit = async () => {
     vi_pham_chua_trong_phan_khu: raw.containmentViolations,
     vi_pham_chong_lap_lo_mo: raw.overlapViolations,
     vi_pham_vung_dem_ha_tang: raw.bufferViolations,
+    vi_pham_hanh_lang_giao_thong: roadViolations,
   };
 };
 

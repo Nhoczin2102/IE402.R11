@@ -1,15 +1,16 @@
 const crypto = require('crypto');
 
+const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
 /**
- * Gắn mã định danh duy nhất (Correlation ID) cho mỗi HTTP request
- * giúp truy vết log và lỗi giữa Frontend và Backend.
+ * Gắn mã định danh duy nhất (Correlation ID) cho mỗi HTTP request.
+ * Chỉ chấp nhận X-Request-Id hợp lệ ([A-Za-z0-9._-], tối đa 64 ký tự) để chống Header/Log Injection.
  */
 const requestIdMiddleware = (req, res, next) => {
-  const incomingId = req.headers['x-request-id'];
-  const requestId =
-    typeof incomingId === 'string' && incomingId.trim().length > 0
-      ? incomingId.trim().slice(0, 64)
-      : crypto.randomUUID();
+  const incomingId = typeof req.headers['x-request-id'] === 'string'
+    ? req.headers['x-request-id'].trim()
+    : '';
+  const requestId = SAFE_REQUEST_ID_RE.test(incomingId) ? incomingId : crypto.randomUUID();
 
   req.requestId = requestId;
   res.setHeader('X-Request-Id', requestId);

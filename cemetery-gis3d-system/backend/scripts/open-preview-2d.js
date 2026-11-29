@@ -1,7 +1,8 @@
 const { exec } = require('child_process');
 require('dotenv').config();
 
-const port = process.env.PORT || 5001;
+const rawPort = Number(process.env.PORT);
+const port = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 5001;
 const url = `http://localhost:${port}/preview-2d`;
 
 console.log(`[WebGIS 2D Preview] Đang mở bản đồ kiểm thử dữ liệu thật tại: ${url}`);

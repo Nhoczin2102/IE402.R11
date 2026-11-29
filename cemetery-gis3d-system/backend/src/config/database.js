@@ -10,6 +10,7 @@ const pool = new Pool({
   max: env.db.max,
   idleTimeoutMillis: env.db.idleTimeoutMillis,
   connectionTimeoutMillis: env.db.connectionTimeoutMillis,
+  statement_timeout: env.db.statementTimeoutMillis,
   // Đọc trực tiếp từ env.db.ssl (tự bật SSL cho Supabase, tắt cho localhost)
   ssl: env.db.ssl ? { rejectUnauthorized: false } : false,
   // Đảm bảo tìm thấy hàm PostGIS ngay cả khi Supabase cài extension ở schema extensions
@@ -36,7 +37,11 @@ const withTransaction = async (callback) => {
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackErr) {
+      console.error('[PostgreSQL Rollback Error]', rollbackErr.message);
+    }
     throw error;
   } finally {
     client.release();

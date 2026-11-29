@@ -71,9 +71,36 @@ const checkInfrastructureBuffers = async (maLoDat) => {
         ST_Buffer(${toMeter2D('ht.geom_3d')}, ht.ban_kinh_cach_ly)
       ) AS violates_buffer
     FROM lo_dat l
-    CROSS JOIN ha_tang ht
+    JOIN ha_tang ht ON ht.ban_kinh_cach_ly > 0
     WHERE l.ma_lo_dat = $1
     ORDER BY khoang_cach_3d ASC;
+  `;
+  const { rows } = await db.query(sql, [maLoDat]);
+  return rows;
+};
+
+
+const checkRoadCorridorBuffers = async (maLoDat) => {
+  const sql = `
+    SELECT
+      td.ma_tuyen_duong,
+      td.ten_tuyen_duong,
+      td.chieu_rong_duong,
+      ROUND(
+        GREATEST(
+          0,
+          ST_Distance(${toMeter2D('l.geom_3d')}, ${toMeter2D('td.geom_3d')}) - COALESCE(td.chieu_rong_duong, 3.0) / 2.0
+        )::numeric,
+        2
+      ) AS khoang_cach_mep_duong_m,
+      ST_Intersects(
+        ${toMeter2D('l.geom_3d')},
+        ST_Buffer(${toMeter2D('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0 + 0.6)
+      ) AS violates_road_buffer
+    FROM lo_dat l
+    CROSS JOIN tuyen_giao_thong td
+    WHERE l.ma_lo_dat = $1
+    ORDER BY khoang_cach_mep_duong_m ASC;
   `;
   const { rows } = await db.query(sql, [maLoDat]);
   return rows;
@@ -102,7 +129,7 @@ const auditAllTopology = async () => {
         2
       ) AS khoang_cach_3d
     FROM lo_dat a
-    JOIN lo_dat b ON a.ma_lo_dat < b.ma_lo_dat
+    JOIN lo_dat b ON a.ma_lo_dat < b.ma_lo_dat AND a.geom_3d && b.geom_3d
     WHERE ST_Overlaps(ST_Force2D(a.geom_3d), ST_Force2D(b.geom_3d));
   `;
 
@@ -121,22 +148,46 @@ const auditAllTopology = async () => {
       ) AS khoang_cach_3d
     FROM lo_dat l
     JOIN ha_tang ht
-      ON ST_Intersects(
+      ON ht.ban_kinh_cach_ly > 0
+     AND ST_Intersects(
         ${toMeter2D('l.geom_3d')},
         ST_Buffer(${toMeter2D('ht.geom_3d')}, ht.ban_kinh_cach_ly)
       );
   `;
 
-  const [containmentViolations, overlapViolations, bufferViolations] = await Promise.all([
+  const roadViolationSql = `
+    SELECT
+      l.ma_lo_dat,
+      td.ma_tuyen_duong,
+      td.ten_tuyen_duong,
+      td.chieu_rong_duong,
+      ROUND(
+        GREATEST(
+          0,
+          ST_Distance(${toMeter2D('l.geom_3d')}, ${toMeter2D('td.geom_3d')}) - COALESCE(td.chieu_rong_duong, 3.0) / 2.0
+        )::numeric,
+        2
+      ) AS khoang_cach_mep_duong_m
+    FROM lo_dat l
+    JOIN tuyen_giao_thong td
+      ON ST_Intersects(
+        ${toMeter2D('l.geom_3d')},
+        ST_Buffer(${toMeter2D('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0 + 0.6)
+      );
+  `;
+
+  const [containmentViolations, overlapViolations, bufferViolations, roadViolations] = await Promise.all([
     db.query(containmentSql),
     db.query(overlapSql),
     db.query(bufferViolationSql),
+    db.query(roadViolationSql),
   ]);
 
   return {
     containmentViolations: containmentViolations.rows,
     overlapViolations: overlapViolations.rows,
     bufferViolations: bufferViolations.rows,
+    roadViolations: roadViolations.rows,
   };
 };
 
@@ -157,6 +208,7 @@ module.exports = {
   checkLotContainment,
   checkAdjacentLots,
   checkInfrastructureBuffers,
+  checkRoadCorridorBuffers,
   auditAllTopology,
   findStoredTopologyRelations,
 };

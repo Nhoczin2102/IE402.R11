@@ -83,11 +83,11 @@ const DEFAULT_NETWORK_NODES = Object.freeze({
   GATE: [0, 50],
   HALL_MID: [0, 42],
   GATE_2: [0, 22.5],
-  RING_SOUTH: [0, 7],
+  RING_SOUTH: [0, 3.5],
   MONUMENT: [0, -21.5],
-  RING_WEST: [-25, -18],
-  RING_EAST: [25, -18],
-  RING_NORTH: [0, -43],
+  RING_WEST: [-25, -21.5],
+  RING_EAST: [25, -21.5],
+  RING_NORTH: [0, -46.5],
 });
 
 const DEFAULT_NETWORK_EDGES = Object.freeze([

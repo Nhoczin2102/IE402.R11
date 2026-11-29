@@ -19,7 +19,7 @@ const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: process.env.NODE_ENV === 'production',
   port: parseNumber(process.env.PORT, 5001),
-  corsOrigin: process.env.CORS_ORIGIN || '*',
+  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:5173',
   rateLimit: Object.freeze({
     windowMs: parseNumber(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
     max: parseNumber(process.env.RATE_LIMIT_MAX, 300),
@@ -34,6 +34,7 @@ const env = Object.freeze({
     max: parseNumber(process.env.DB_POOL_MAX, isLocalDb ? 20 : 8),
     idleTimeoutMillis: parseNumber(process.env.DB_IDLE_TIMEOUT_MS, 30000),
     connectionTimeoutMillis: parseNumber(process.env.DB_CONNECTION_TIMEOUT_MS, 20000),
+    statementTimeoutMillis: parseNumber(process.env.DB_STATEMENT_TIMEOUT_MS, 15000),
   }),
 });
 

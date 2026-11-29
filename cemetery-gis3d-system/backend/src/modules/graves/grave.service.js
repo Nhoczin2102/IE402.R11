@@ -17,6 +17,8 @@ const { spatialCache } = require('../../utils/memoryCache');
 const invalidateSpatialAnalyticsCache = () => {
   spatialCache.invalidatePrefix('zones:');
   spatialCache.invalidatePrefix('topology:');
+  spatialCache.invalidatePrefix('routing:');
+  spatialCache.invalidatePrefix('graves:');
 };
 
 /**
@@ -243,6 +245,14 @@ const createGraveWithTopologyCheck = async (payload) => {
           .join(', ')}.`,
       });
     }
+    if (check.roadViolations && check.roadViolations.length > 0) {
+      violations.push({
+        rule: 'ROAD_CORRIDOR_BUFFER',
+        message: `Lô mộ quá sát hoặc đè mép đường (cần cách mép đường >= 0.6m): ${check.roadViolations
+          .map((r) => `${r.ten_tuyen_duong} (rộng ${r.chieu_rong_duong}m)`)
+          .join(', ')}.`,
+      });
+    }
 
     if (violations.length > 0) {
       throw new AppError(
@@ -412,7 +422,11 @@ const exportGravesCsv = async (filters = {}) => {
     'ThanNhan',
   ];
 
-  const escapeCsvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const escapeCsvCell = (value) => {
+    const raw = String(value ?? '');
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
 
   const lines = graves.map((g) =>
     [

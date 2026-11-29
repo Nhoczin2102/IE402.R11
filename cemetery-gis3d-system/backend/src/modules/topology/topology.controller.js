@@ -12,16 +12,12 @@ const checkGraveTopology = asyncHandler(async (req, res) => {
 });
 
 const auditCemeteryTopology = asyncHandler(async (req, res) => {
-  const cacheKey = 'topology:audit:all';
-  const cached = spatialCache.get(cacheKey);
-  if (cached) {
-    res.setHeader('X-Cache', 'HIT');
-    return sendSuccess(res, cached);
-  }
-
-  const audit = await topologyService.runFullTopologyAudit();
-  spatialCache.set(cacheKey, audit);
-  res.setHeader('X-Cache', 'MISS');
+  const { value: audit, hit } = await spatialCache.getOrLoad(
+    'topology:audit:all',
+    () => topologyService.runFullTopologyAudit(),
+    30000
+  );
+  res.setHeader('X-Cache', hit ? 'HIT' : 'MISS');
   return sendSuccess(res, audit);
 });
 

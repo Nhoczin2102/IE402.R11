@@ -21,6 +21,8 @@ const startServer = async () => {
       `[WebGIS 3D Backend] Đang chạy (${env.nodeEnv}) tại http://localhost:${env.port}`
     );
   });
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
 };
 
 const gracefulShutdown = async (signal) => {
@@ -49,6 +51,13 @@ const gracefulShutdown = async (signal) => {
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  console.error('[Unhandled Rejection]', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Uncaught Exception]', err);
+  gracefulShutdown('UNCAUGHT_EXCEPTION');
+});
 
 startServer().catch((err) => {
   console.error('[Startup Error]', err.message);

@@ -345,15 +345,15 @@ const buildFallbackGraph = () => {
 };
 
 const loadCachedRoadRows = async () => {
-  const cacheKey = 'routing:roads:raw';
-  const cached = spatialCache.get(cacheKey);
-  if (cached) return cached;
-
   try {
-    const rows = await routingRepository.findRoadNetworkLines();
-    spatialCache.set(cacheKey, rows, 30000);
-    return rows;
-  } catch {
+    const { value } = await spatialCache.getOrLoad(
+      'routing:roads:raw',
+      () => routingRepository.findRoadNetworkLines(),
+      30000
+    );
+    return value;
+  } catch (err) {
+    console.warn('[Routing] Không thể nạp tuyến giao thông từ DB, dùng đồ thị dự phòng:', err.message);
     return [];
   }
 };
@@ -362,48 +362,52 @@ const loadCachedRoadRows = async () => {
  * Nạp danh sách vật cản (tâm các lô mộ và công trình kiến trúc/tượng đài) để chặn đường đi xuyên vật thể.
  */
 const loadCachedObstacles = async () => {
-  const cacheKey = 'routing:obstacles:raw';
-  const cached = spatialCache.get(cacheKey);
-  if (cached) return cached;
+  const { value } = await spatialCache.getOrLoad(
+    'routing:obstacles:raw',
+    async () => {
+      const obstacles = [
+        // Tượng đài trung tâm tại (0, -21.5) với quảng trường bán kính 7.8m
+        { type: 'MONUMENT', x: 0, z: -21.5, radius: 7.8 },
+      ];
 
-  const obstacles = [
-    // Tượng đài trung tâm tại (0, -21.5) với quảng trường bán kính 7.8m
-    { type: 'MONUMENT', x: 0, z: -21.5, radius: 7.8 },
-  ];
+      try {
+        const [lotRes, infRes] = await Promise.all([
+          db.query(`
+            SELECT ST_X(ST_Centroid(ST_Force2D(geom_3d))) AS x, ST_Y(ST_Centroid(ST_Force2D(geom_3d))) AS z
+            FROM lo_dat
+          `),
+          db.query(`
+            SELECT ma_ha_tang, ST_X(ST_Centroid(ST_Force2D(geom_3d))) AS x, ST_Y(ST_Centroid(ST_Force2D(geom_3d))) AS z
+            FROM ha_tang
+            WHERE ma_ha_tang LIKE 'HT-BLD%' OR ma_ha_tang LIKE 'HT-MON%' OR ma_ha_tang LIKE 'HT-BIGTREE%'
+          `),
+        ]);
 
-  try {
-    const lotRes = await db.query(`
-      SELECT ST_X(ST_Centroid(geom_3d)) AS x, ST_Y(ST_Centroid(geom_3d)) AS z
-      FROM lo_dat
-    `);
-    for (const row of lotRes.rows || []) {
-      const x = Number(row.x);
-      const z = Number(row.z);
-      if (Number.isFinite(x) && Number.isFinite(z)) {
-        // Bán kính bảo vệ 1.05m quanh tâm mỗi mộ để ngăn đường nối băng ngang qua mộ hàng xóm
-        obstacles.push({ type: 'GRAVE', x, z, radius: 1.05 });
+        for (const row of lotRes.rows || []) {
+          const x = Number(row.x);
+          const z = Number(row.z);
+          if (Number.isFinite(x) && Number.isFinite(z)) {
+            obstacles.push({ type: 'GRAVE', x, z, radius: 1.05 });
+          }
+        }
+
+        for (const row of infRes.rows || []) {
+          const id = String(row.ma_ha_tang || '');
+          const x = Number(row.x);
+          const z = Number(row.z);
+          if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+          const radius = id.startsWith('HT-MON') ? 7.8 : id.startsWith('HT-BLD') ? 4.2 : 1.5;
+          obstacles.push({ type: 'INFRA', x, z, radius });
+        }
+      } catch (err) {
+        console.warn('[Routing] Cảnh báo khi nạp vật cản từ DB:', err.message);
       }
-    }
 
-    const infRes = await db.query(`
-      SELECT ma_ha_tang, ST_X(ST_Centroid(geom_3d)) AS x, ST_Y(ST_Centroid(geom_3d)) AS z
-      FROM ha_tang_ky_thuat
-      WHERE ma_ha_tang LIKE 'HT-BLD%' OR ma_ha_tang LIKE 'HT-MON%' OR ma_ha_tang LIKE 'HT-BIGTREE%'
-    `);
-    for (const row of infRes.rows || []) {
-      const id = String(row.ma_ha_tang || '');
-      const x = Number(row.x);
-      const z = Number(row.z);
-      if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
-      const radius = id.startsWith('HT-MON') ? 7.8 : id.startsWith('HT-BLD') ? 4.2 : 1.5;
-      obstacles.push({ type: 'INFRA', x, z, radius });
-    }
-  } catch {
-    // Vẫn giữ tối thiểu vật cản tượng đài trung tâm nếu lỗi truy vấn phụ
-  }
-
-  spatialCache.set(cacheKey, obstacles, 60000);
-  return obstacles;
+      return obstacles;
+    },
+    60000
+  );
+  return value;
 };
 
 /**

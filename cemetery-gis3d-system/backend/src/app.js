@@ -15,6 +15,9 @@ const apiRoutes = require('./modules');
 
 const app = express();
 
+// Tin cậy lớp Reverse Proxy đầu tiên (Nginx/Render/Railway/Cloudflare) để rate-limit đọc đúng IP
+app.set('trust proxy', 1);
+
 // 1. Bảo mật HTTP header & nén phản hồi GeoJSON
 app.use(helmet());
 app.use(compression());

@@ -1,12 +1,14 @@
 /**
- * Bộ nhớ đệm LRU + TTL nhẹ (lấy cảm hứng từ node-lru-cache),
- * hỗ trợ tự động xóa cache theo tiền tố (prefix invalidation) khi dữ liệu thay đổi.
+ * Bộ nhớ đệm LRU + TTL nhẹ hỗ trợ:
+ * - Tự động xóa cache theo tiền tố (prefix invalidation) khi dữ liệu thay đổi.
+ * - Gộp request đang chạy (in-flight deduplication) để tránh cạn Connection Pool khi nhiều request tới cùng lúc.
  */
 class MemoryLruCache {
   constructor({ maxEntries = 200, defaultTtlMs = 30000 } = {}) {
     this.maxEntries = maxEntries;
     this.defaultTtlMs = defaultTtlMs;
     this.store = new Map();
+    this.inFlight = new Map();
   }
 
   get(key) {
@@ -18,7 +20,6 @@ class MemoryLruCache {
       return undefined;
     }
 
-    // Làm mới thứ tự LRU (đẩy key vừa đọc xuống cuối Map)
     this.store.delete(key);
     this.store.set(key, entry);
     return entry.value;
@@ -40,6 +41,32 @@ class MemoryLruCache {
     });
   }
 
+  async getOrLoad(key, loader, ttlMs = this.defaultTtlMs) {
+    const cached = this.get(key);
+    if (cached !== undefined) {
+      return { value: cached, hit: true };
+    }
+
+    if (this.inFlight.has(key)) {
+      const value = await this.inFlight.get(key);
+      return { value, hit: true };
+    }
+
+    const promise = Promise.resolve()
+      .then(loader)
+      .then((value) => {
+        this.set(key, value, ttlMs);
+        return value;
+      })
+      .finally(() => {
+        this.inFlight.delete(key);
+      });
+
+    this.inFlight.set(key, promise);
+    const value = await promise;
+    return { value, hit: false };
+  }
+
   invalidatePrefix(prefix) {
     let removed = 0;
     for (const key of this.store.keys()) {
@@ -53,6 +80,7 @@ class MemoryLruCache {
 
   clear() {
     this.store.clear();
+    this.inFlight.clear();
   }
 
   size() {
