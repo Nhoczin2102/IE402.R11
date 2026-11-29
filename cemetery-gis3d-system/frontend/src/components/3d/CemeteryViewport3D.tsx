@@ -110,7 +110,7 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.8;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -118,14 +118,14 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.35;
     pmremGenerator.dispose();
 
     const composer = new EffectComposer(renderer);
     composer.setSize(width, height);
     composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.35, 0.3, 0.9);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.12, 0.2, 1.15);
     composer.addPass(new RenderPass(scene, camera));
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());

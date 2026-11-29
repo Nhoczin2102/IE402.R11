@@ -28,7 +28,7 @@ export function useViewportTheme(
       scene.environmentIntensity = 0.4;
       renderer.toneMappingExposure = 0.88;
       bloomPass.strength = 0;
-      bloomPass.threshold = 1.5;
+      bloomPass.threshold = 1.2;
       bloomPass.radius = 0;
     }
 
