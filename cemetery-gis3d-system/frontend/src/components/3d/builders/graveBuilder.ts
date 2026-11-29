@@ -47,15 +47,20 @@ export function buildGraveUnit(
   unit.lookAt(MONUMENT_CENTER_X, groundY, MONUMENT_CENTER_Z);
 
   const status = (grave.trang_thai || '').toLowerCase();
+  const hasOwner = Boolean(grave.nguoi_mat?.ho_ten?.trim());
+
+  // Chỉ dựng mộ 3D / cọc đặt trước khi lô thực sự có hồ sơ chủ (nguoi_mat)
   const isOccupied =
-    status.includes('an táng') ||
-    status.includes('an tang') ||
-    status.includes('sử dụng') ||
-    status.includes('su dung') ||
-    status.includes('occupied') ||
-    Boolean(grave.nguoi_mat && !status.includes('đặt') && !status.includes('dat'));
+    hasOwner &&
+    (status.includes('an táng') ||
+      status.includes('an tang') ||
+      status.includes('sử dụng') ||
+      status.includes('su dung') ||
+      status.includes('occupied') ||
+      (!status.includes('đặt') && !status.includes('dat') && !status.includes('reserved')));
 
   const isReserved =
+    hasOwner &&
     !isOccupied &&
     (status.includes('đặt') || status.includes('dat') || status.includes('reserved'));
 
