@@ -7,8 +7,9 @@ import {
   buildGate3D,
   buildMonument3D,
   buildBuilding3D,
+  buildFence3D,
+  buildParkingLot3D,
 } from './infrastructureStructures';
-
 function createExtrudedFootprint(
   ring: [number, number][],
   height: number,
@@ -141,16 +142,30 @@ export function createInfrastructureGroup(
   });
 
   const buildingMats = {
-    wall: new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.72, metalness: 0.04 }),
+    wall: new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.78, metalness: 0.03 }),
     roof: new THREE.MeshStandardMaterial({ color: '#7c2d12', roughness: 0.62, metalness: 0.12 }),
-    darkWood: new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.55, metalness: 0.15 }),
-    stonePlinth: new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.75, metalness: 0.1 }),
+    darkWood: new THREE.MeshStandardMaterial({ color: '#3b1808', roughness: 0.55, metalness: 0.14 }),
+    stonePlinth: new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.78, metalness: 0.08 }),
+    darkStone: new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.82, metalness: 0.08 }),
+    goldAccent: new THREE.MeshStandardMaterial({
+      color: '#b45309',
+      roughness: 0.45,
+      metalness: 0.65,
+      envMapIntensity: 0.45,
+    }),
     warmWindow: new THREE.MeshStandardMaterial({
       color: '#fef3c7',
-      emissive: '#f59e0b',
-      emissiveIntensity: 0.55,
-      roughness: 0.2,
+      emissive: '#d97706',
+      emissiveIntensity: 0.45,
+      roughness: 0.28,
     }),
+    lanternGlow: new THREE.MeshStandardMaterial({
+      color: '#fef08a',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.6,
+      roughness: 0.25,
+    }),
+    shrubGreen: new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.88 }),
   };
 
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4033', roughness: 0.95 });
@@ -185,17 +200,19 @@ export function createInfrastructureGroup(
     }
 
     if (id.startsWith('HT-FENCE')) {
-      const fence = createExtrudedFootprint(ring, height || 2.4, fenceMat, -0.25, true);
-      if (fence) group.add(fence);
+      group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats));
     } else if (id.startsWith('HT-PARK')) {
-      const park = createExtrudedFootprint(ring, 0.25, parkingMat, -0.05, false);
-      if (park) group.add(park);
+      const isGuest = id.includes('GUEST');
+      group.add(buildParkingLot3D(ring, isGuest, parkingMat, buildingMats));
     } else if (id.startsWith('HT-GATE')) {
       group.add(buildGate3D(ring, height || 6.0, gatePillarMat, gateRoofMat));
     } else if (id.startsWith('HT-MON')) {
-      group.add(buildMonument3D(ring, height || 15.0, monumentStoneMat, monumentAccentMat));
+      group.add(
+        buildMonument3D(ring, height || 15.0, monumentStoneMat, monumentAccentMat, buildingMats)
+      );
     } else if (id.startsWith('HT-BLD')) {
-      group.add(buildBuilding3D(ring, height || 7.5, buildingMats));
+      const bldTitle = id === 'HT-BLD-2' ? 'NHÀ LƯU TRO CỐT' : 'NHÀ TANG LỄ';
+      group.add(buildBuilding3D(ring, height || 7.5, buildingMats, bldTitle, _maxAnisotropy));
     } else if (id.startsWith('HT-BIGTREE')) {
       const [cx, cz] = getRingCentroid(ring);
       group.add(buildTree3D(cx, cz, height || 14.0, true, trunkMat, foliageBigMat));
