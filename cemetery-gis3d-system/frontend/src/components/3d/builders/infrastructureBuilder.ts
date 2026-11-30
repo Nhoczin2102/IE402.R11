@@ -15,6 +15,7 @@ import {
   createAncientBanyanTree,
   createTallParkTree,
 } from './cemeteryTrees';
+import { createHedgeAssetPool } from './fenceHedge';
 function createExtrudedFootprint(
   ring: [number, number][],
   height: number,
@@ -144,7 +145,6 @@ export function createInfrastructureGroup(
     shrubGreen: new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.88 }),
   };
 
-  const bushMat = new THREE.MeshStandardMaterial({ color: '#4d7c0f', roughness: 0.9 });
 
   // 1. Dựng toàn bộ tuyến đường giao thông & lối đi bộ nội bộ
   for (const road of roads) {
@@ -166,12 +166,12 @@ export function createInfrastructureGroup(
   }
 
   const treePool = createTreeAssetPool();
+  const hedgePool = createHedgeAssetPool();
   const treeUpdaters: Array<(elapsedTime: number, windStrength?: number) => void> = [];
   let bigTreeIdx = 0;
   let parkTreeIdx = 0;
 
-  // Gom tọa độ 165 bụi cây để dựng bằng 1 InstancedMesh duy nhất
-  const bushPositions: [number, number, number][] = [];
+  // Bụi cây cũ (HT-BUSH) đã được thay thế bằng dải bồn cây & hoa liền mạch bao quanh toàn bộ hàng rào
 
   // 2. Dựng 187 đối tượng hạ tầng theo tiền tố ma_ha_tang
   for (const inf of infrastructures) {
@@ -181,13 +181,11 @@ export function createInfrastructureGroup(
     if (ring.length < 3) continue;
 
     if (id.startsWith('HT-BUSH')) {
-      const [cx, cz] = getRingCentroid(ring);
-      bushPositions.push([cx, getTerrainHeight(cx, cz) + height / 2 - 0.1, cz]);
       continue;
     }
 
     if (id.startsWith('HT-FENCE')) {
-      group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats, id));
+      group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats, id, hedgePool));
     } else if (id.startsWith('HT-PARK')) {
       const isGuest = id.includes('GUEST');
       group.add(buildParkingLot3D(ring, isGuest, parkingMat, buildingMats, bigTreePositions));
@@ -231,23 +229,6 @@ export function createInfrastructureGroup(
     }
   }
 
-  // 3. InstancedMesh cho 165 bụi cây vuông sát tường (60 FPS)
-  if (bushPositions.length > 0) {
-    const bushGeo = new THREE.BoxGeometry(2.2, 1.2, 2.2);
-    const bushInstanced = new THREE.InstancedMesh(bushGeo, bushMat, bushPositions.length);
-    const dummy = new THREE.Object3D();
-
-    bushPositions.forEach(([x, y, z], index) => {
-      dummy.position.set(x, y, z);
-      dummy.updateMatrix();
-      bushInstanced.setMatrixAt(index, dummy.matrix);
-    });
-
-    bushInstanced.instanceMatrix.needsUpdate = true;
-    bushInstanced.castShadow = true;
-    bushInstanced.receiveShadow = true;
-    group.add(bushInstanced);
-  }
 
   group.userData.updateTrees = (elapsedTime: number, windStrength = 1): void => {
     for (let i = 0; i < treeUpdaters.length; i++) {

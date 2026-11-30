@@ -8,6 +8,11 @@ import {
   createStraightFence,
   createCircularFence,
 } from './cemeteryGatesAndFence';
+import {
+  HedgeAssetPool,
+  createStraightHedge,
+  createCircularHedge,
+} from './fenceHedge';
 
 export interface BuildingMaterials {
   wall: THREE.Material;
@@ -828,7 +833,8 @@ export function buildFence3D(
   height: number,
   _wallMat?: THREE.Material,
   _mats?: Pick<BuildingMaterials, 'darkStone' | 'roof' | 'lanternGlow'>,
-  fenceId = ''
+  fenceId = '',
+  hedgePool?: HedgeAssetPool
 ): THREE.Group {
   const grp = new THREE.Group();
   grp.name = fenceId || 'CemeteryFenceSegment';
@@ -881,6 +887,24 @@ export function buildFence3D(
       getElevation: getTerrainHeight,
     });
     grp.add(arcFence);
+
+    // Dải bồn bụi cây + hoa cúc chạy liền sát bên ngoài toàn bộ hàng rào vòng cung
+    const arcHedge = createCircularHedge({
+      radius: radius + 0.85,
+      startAngle,
+      endAngle,
+      center: [cx, 0, cz],
+      facing: 'outside',
+      depth: 1.05,
+      curbHeight: 0.22,
+      pillarSpacing: 3.6,
+      includeFlowers: true,
+      seed: fenceId.length * 13 + 7,
+      castShadow: true,
+      sharedPool: hedgePool,
+      getElevation: getTerrainHeight,
+    });
+    grp.add(arcHedge);
     return grp;
   }
 
@@ -905,6 +929,48 @@ export function buildFence3D(
       }
     );
     grp.add(seg);
+
+    // Tính pháp tuyến hướng RA NGOÀI khuôn viên (cách xa tâm (0, 15)) để đặt bồn cây sát mép ngoài tường
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const segLen = Math.hypot(dx, dz) || 1;
+    let nx = -dz / segLen;
+    let nz = dx / segLen;
+    const midX = (x1 + x2) / 2;
+    const midZ = (z1 + z2) / 2;
+    // Kiểm tra hướng ra ngoài: vector từ tâm (0, 15) đến (midX, midZ) phải cùng chiều (nx, nz)
+    if (nx * midX + nz * (midZ - 15) < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+
+    // Xác định mặt hoa hướng ra ngoài (+Z local của createStraightHedge quay theo (-dz/len, dx/len))
+    const localPlusZx = -dz / segLen;
+    const localPlusZz = dx / segLen;
+    const frontSign: 1 | -1 = localPlusZx * nx + localPlusZz * nz >= 0 ? 1 : -1;
+
+    const offset = 0.85;
+    const hx1 = x1 + nx * offset;
+    const hz1 = z1 + nz * offset;
+    const hx2 = x2 + nx * offset;
+    const hz2 = z2 + nz * offset;
+
+    const straightHedge = createStraightHedge(
+      [hx1, getTerrainHeight(hx1, hz1), hz1],
+      [hx2, getTerrainHeight(hx2, hz2), hz2],
+      {
+        depth: 1.05,
+        curbHeight: 0.22,
+        pillarSpacing: 3.6,
+        includeFlowers: true,
+        seed: i * 19 + fenceId.length * 5,
+        castShadow: true,
+        sharedPool: hedgePool,
+        frontSign,
+        getElevation: getTerrainHeight,
+      }
+    );
+    grp.add(straightHedge);
   }
 
   return grp;
