@@ -56,6 +56,8 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const bloomPassRef = useRef<UnrealBloomPass | null>(null);
   const terrainMeshRef = useRef<THREE.Mesh | null>(null);
@@ -101,8 +103,9 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     scene.fog = new THREE.FogExp2('#060d1f', 0.0042);
     sceneRef.current = scene;
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 600);
-    camera.position.set(0, 44, 64);
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.2, 650);
+    camera.position.set(0, 56, 84);
+    cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
     renderer.setSize(width, height);
@@ -134,16 +137,44 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     sharedRef.current = createSharedGraveAssets();
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, -5);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
-    controls.rotateSpeed = 0.72;
-    controls.zoomSpeed = 0.88;
-    controls.maxPolarAngle = Math.PI / 2 - 0.04;
-    controls.minDistance = 8;
-    controls.maxDistance = 135;
+    controls.dampingFactor = 0.08;
+    controls.screenSpacePanning = false; // Kéo chuột phải trượt ngang trên mặt đất như bản đồ 3D
+    controls.rotateSpeed = 0.78;
+    controls.panSpeed = 1.05;
+    controls.zoomSpeed = 1.15;
+    controls.minPolarAngle = 0.08;
+    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.minDistance = 4.5;
+    controls.maxDistance = 175;
+    if ('zoomToCursor' in controls) {
+      (controls as OrbitControls & { zoomToCursor?: boolean }).zoomToCursor = true;
+    }
     controls.addEventListener('start', () => {
       targetFlyPos.current = null;
     });
+    controlsRef.current = controls;
+
+    // Điều khiển bàn phím WASD / phím mũi tên để di chuyển mượt trên mặt đất (rất tiện cho laptop/trackpad)
+    const pressedKeys = new Set<string>();
+    const isTypingTarget = (el: EventTarget | null) => {
+      const tag = (el as HTMLElement | null)?.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+        pressedKeys.add(key);
+        targetFlyPos.current = null;
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      pressedKeys.delete(e.key.toLowerCase());
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
 
     addSceneLighting(scene);
 
@@ -222,12 +253,45 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
         infraGroupRef.current.userData.updateTrees(elapsed, 1);
       }
 
+      // Di chuyển mặt đất mượt bằng WASD / phím mũi tên (tốc độ tự tỷ lệ theo độ cao camera)
+      if (pressedKeys.size > 0) {
+        const moveSpeed = Math.max(18, camera.position.distanceTo(controls.target) * 0.7) * delta;
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0;
+        if (forward.lengthSq() > 1e-6) forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+        const move = new THREE.Vector3();
+
+        if (pressedKeys.has('w') || pressedKeys.has('arrowup')) move.add(forward);
+        if (pressedKeys.has('s') || pressedKeys.has('arrowdown')) move.sub(forward);
+        if (pressedKeys.has('d') || pressedKeys.has('arrowright')) move.add(right);
+        if (pressedKeys.has('a') || pressedKeys.has('arrowleft')) move.sub(right);
+
+        if (move.lengthSq() > 0) {
+          move.normalize().multiplyScalar(moveSpeed);
+          camera.position.add(move);
+          controls.target.add(move);
+        }
+      }
+
+      // Giữ tâm nhìn trong khuôn viên nghĩa trang & không bao giờ để camera chui xuống dưới mặt đồi
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -65, 65);
+      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -68, 68);
+      controls.target.y = THREE.MathUtils.clamp(controls.target.y, -2, 18);
+      const minCamY = getTerrainHeight(camera.position.x, camera.position.z) + 1.6;
+      if (camera.position.y < minCamY) {
+        camera.position.y = minCamY;
+      }
+
       controls.update();
       composer.render();
     };
     animId = requestAnimationFrame(animate);
 
     return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
       resizeObserver.disconnect();
       unbindInteractions();
       cancelAnimationFrame(animId);
@@ -309,11 +373,29 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     }
   }, [selectedGrave, measureMode]);
 
+  const flyToView = (pos: [number, number, number], target: [number, number, number]) => {
+    targetFlyPos.current = {
+      pos: new THREE.Vector3(pos[0], pos[1], pos[2]),
+      target: new THREE.Vector3(target[0], target[1], target[2]),
+    };
+  };
+
+  const stepZoom = (factor: number) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    targetFlyPos.current = null;
+    const offset = new THREE.Vector3().subVectors(cam.position, ctrl.target);
+    const nextLen = THREE.MathUtils.clamp(offset.length() * factor, ctrl.minDistance, ctrl.maxDistance);
+    offset.setLength(nextLen);
+    cam.position.copy(ctrl.target).add(offset);
+  };
+
   useEffect(() => {
     if (cameraPreset === 'top') {
-      targetFlyPos.current = { pos: new THREE.Vector3(0, 88, 0.1), target: new THREE.Vector3(0, 0, 0) };
+      flyToView([0, 128, -4.9], [0, 0, -5]);
     } else if (cameraPreset === 'reset' || cameraPreset === 'overview') {
-      targetFlyPos.current = { pos: new THREE.Vector3(0, 44, 64), target: new THREE.Vector3(0, 0, 0) };
+      flyToView([0, 56, 84], [0, 0, -5]);
     }
   }, [cameraPreset]);
 
@@ -330,6 +412,60 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
       >
         <span>{isNight ? '☀️ Chế độ Ngày' : '🌙 Chế độ Đêm'}</span>
       </button>
+
+      {/* Thanh điều khiển góc nhìn nhanh & Zoom */}
+      <div className="absolute bottom-4 right-4 z-10 flex flex-col items-end gap-1.5">
+        <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/85 p-1 text-[11px] font-medium text-slate-200 shadow-lg backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => flyToView([0, 56, 84], [0, 0, -5])}
+            className="rounded-lg px-2.5 py-1 transition hover:bg-slate-800 hover:text-sky-300"
+          >
+            Toàn cảnh
+          </button>
+          <button
+            type="button"
+            onClick={() => flyToView([0, 22, 6], [0, 4, -21.5])}
+            className="rounded-lg px-2.5 py-1 transition hover:bg-slate-800 hover:text-amber-300"
+          >
+            Tượng đài
+          </button>
+          <button
+            type="button"
+            onClick={() => flyToView([0, 22, 76], [0, 2, 38])}
+            className="rounded-lg px-2.5 py-1 transition hover:bg-slate-800 hover:text-emerald-300"
+          >
+            Cổng & Sân trước
+          </button>
+          <button
+            type="button"
+            onClick={() => flyToView([0, 128, -4.9], [0, 0, -5])}
+            className="rounded-lg px-2.5 py-1 transition hover:bg-slate-800 hover:text-sky-300"
+          >
+            Nhìn từ trên
+          </button>
+          <span className="mx-0.5 h-4 w-px bg-slate-700" />
+          <button
+            type="button"
+            title="Phóng to"
+            onClick={() => stepZoom(0.78)}
+            className="h-6 w-6 rounded-lg font-bold transition hover:bg-slate-800 hover:text-white"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            title="Thu nhỏ"
+            onClick={() => stepZoom(1.28)}
+            className="h-6 w-6 rounded-lg font-bold transition hover:bg-slate-800 hover:text-white"
+          >
+            −
+          </button>
+        </div>
+        <div className="pointer-events-none rounded-lg border border-slate-800/80 bg-slate-950/75 px-2.5 py-1 text-[10px] text-slate-400 backdrop-blur">
+          Kéo trái: Xoay • Kéo phải / WASD: Di chuyển • Cuộn: Zoom vào con trỏ
+        </div>
+      </div>
     </div>
   );
 };

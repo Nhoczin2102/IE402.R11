@@ -24,6 +24,8 @@ interface InteractionParams {
   onMeasureResultRef: MutableRefObject<((result: MeasureResult | null) => void) | undefined>;
 }
 
+const CLICK_DRAG_THRESHOLD_PX = 5;
+
 export function bindViewportInteractions({
   renderer,
   camera,
@@ -38,6 +40,8 @@ export function bindViewportInteractions({
 }: InteractionParams): () => void {
   const raycaster = new THREE.Raycaster();
   const mouse = new THREE.Vector2();
+
+  let pointerDownPos: { x: number; y: number; button: number } | null = null;
 
   const getHitGraveUnit = (clientX: number, clientY: number): THREE.Group | null => {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -54,6 +58,8 @@ export function bindViewportInteractions({
   };
 
   const handlePointerMove = (event: PointerEvent) => {
+    // Khi đang giữ chuột kéo xoay/di chuyển camera thì bỏ qua raycast để mượt 60 FPS
+    if (pointerDownPos) return;
     const unit = getHitGraveUnit(event.clientX, event.clientY);
     hoveredUnitRef.current = unit;
     renderer.domElement.style.cursor = measureModeRef.current
@@ -64,6 +70,21 @@ export function bindViewportInteractions({
   };
 
   const handlePointerDown = (event: PointerEvent) => {
+    pointerDownPos = { x: event.clientX, y: event.clientY, button: event.button };
+  };
+
+  // Chỉ chọn lô mộ khi nhả chuột trái và di chuyển < 5px (không bị cướp camera khi kéo xoay!)
+  const handlePointerUp = (event: PointerEvent) => {
+    if (!pointerDownPos) return;
+    const dx = event.clientX - pointerDownPos.x;
+    const dy = event.clientY - pointerDownPos.y;
+    const isLeftClick = pointerDownPos.button === 0;
+    pointerDownPos = null;
+
+    if (!isLeftClick || Math.hypot(dx, dy) > CLICK_DRAG_THRESHOLD_PX) {
+      return;
+    }
+
     const clickedGrave: GraveLot | undefined = getHitGraveUnit(event.clientX, event.clientY)?.userData?.graveData;
     if (!clickedGrave) return;
 
@@ -111,11 +132,19 @@ export function bindViewportInteractions({
     onSelectGraveRef.current(clickedGrave);
   };
 
+  const handlePointerCancel = () => {
+    pointerDownPos = null;
+  };
+
   renderer.domElement.addEventListener('pointermove', handlePointerMove);
   renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+  renderer.domElement.addEventListener('pointerup', handlePointerUp);
+  renderer.domElement.addEventListener('pointercancel', handlePointerCancel);
 
   return () => {
     renderer.domElement.removeEventListener('pointermove', handlePointerMove);
     renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+    renderer.domElement.removeEventListener('pointercancel', handlePointerCancel);
   };
 }
