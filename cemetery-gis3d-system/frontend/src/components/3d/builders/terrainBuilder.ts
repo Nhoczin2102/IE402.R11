@@ -1,9 +1,29 @@
 import * as THREE from 'three';
 import { createProceduralTexture } from '../utils/threeHelpers';
 
+const CEMETERY_CENTER_Z = -21.5;
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 export function getTerrainHeight(x: number, z: number): number {
-  const dist = Math.hypot(x, z);
-  return dist > 44 ? Math.sin(x * 0.06) * Math.cos(z * 0.06) * 0.85 : 0;
+  // Giữ phẳng tuyệt đối (y = 0) trong toàn bộ khuôn viên nghĩa trang (gồm đường, hàng rào, bụi cây)
+  let outsideDist = 0;
+  if (z <= CEMETERY_CENTER_Z) {
+    outsideDist = Math.max(0, Math.hypot(x, z - CEMETERY_CENTER_Z) - 48);
+  } else {
+    const dx = Math.max(0, Math.abs(x) - 48);
+    const dz = Math.max(0, z - 69);
+    outsideDist = Math.hypot(dx, dz);
+  }
+
+  if (outsideDist <= 0) return 0;
+
+  // Chuyển tiếp mượt ra vùng đồi rìa ngoài rào, không tạo bậc cắt xuyên qua đường
+  const blend = smoothstep(0, 10, outsideDist);
+  return Math.sin(x * 0.06) * Math.cos(z * 0.06) * 0.85 * blend;
 }
 
 export function addSceneLighting(scene: THREE.Scene): void {
@@ -62,6 +82,10 @@ export function createTerrainMesh(): THREE.Mesh {
     roughness: 0.9,
     metalness: 0.02,
     vertexColors: false,
+    // Đẩy độ sâu nền cỏ lùi lại 1 bậc để đường đi và nền mộ luôn hiển thị đè lên trên
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
 
   const mesh = new THREE.Mesh(geo, mat);

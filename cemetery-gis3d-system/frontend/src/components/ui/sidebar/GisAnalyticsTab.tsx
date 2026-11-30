@@ -69,18 +69,30 @@ export const GisAnalyticsTab: React.FC<GisAnalyticsTabProps> = ({ refreshTrigger
               {auditData.hop_le_toan_khu ? 'Toàn khu hợp lệ' : `Phát hiện ${auditData.tong_so_vi_pham} lỗi`}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-1.5 text-center text-[10px] tabular-nums">
+          <div className="grid grid-cols-2 gap-1.5 text-center text-[10px] tabular-nums">
             <div className="bg-slate-950/60 rounded-lg p-1.5">
               <div className="text-slate-400">Ngoài khu</div>
-              <div className="font-bold text-white mt-0.5">{auditData.vi_pham_chua_trong_phan_khu.length}</div>
+              <div className="font-bold text-white mt-0.5">
+                {auditData.vi_pham_chua_trong_phan_khu.length}
+              </div>
             </div>
             <div className="bg-slate-950/60 rounded-lg p-1.5">
               <div className="text-slate-400">Chồng lấp</div>
-              <div className="font-bold text-white mt-0.5">{auditData.vi_pham_chong_lap_lo_mo.length}</div>
+              <div className="font-bold text-white mt-0.5">
+                {auditData.vi_pham_chong_lap_lo_mo.length}
+              </div>
             </div>
             <div className="bg-slate-950/60 rounded-lg p-1.5">
-              <div className="text-slate-400">Vùng đệm</div>
-              <div className="font-bold text-white mt-0.5">{auditData.vi_pham_vung_dem_ha_tang.length}</div>
+              <div className="text-slate-400">Vùng đệm HT</div>
+              <div className="font-bold text-white mt-0.5">
+                {auditData.vi_pham_vung_dem_ha_tang.length}
+              </div>
+            </div>
+            <div className="bg-slate-950/60 rounded-lg p-1.5">
+              <div className="text-slate-400">Hành lang đường</div>
+              <div className="font-bold text-white mt-0.5">
+                {auditData.vi_pham_hanh_lang_giao_thong?.length ?? 0}
+              </div>
             </div>
           </div>
         </div>

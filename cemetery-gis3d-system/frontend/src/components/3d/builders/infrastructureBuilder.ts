@@ -77,8 +77,8 @@ function buildRoadRibbon(road: RoadSegmentItem, roadMat: THREE.Material): THREE.
     String(road.ma_tuyen_duong || '').startsWith('TD-WALK');
 
   // Đường chính cao hơn lối đi bộ để tránh z-fighting tại ngã ba
-  const baseElevationOffset = isWalkway ? 0.075 : 0.08;
-  const thickness = 0.12;
+  const baseElevationOffset = isWalkway ? 0.045 : 0.08;
+  const thickness = isWalkway ? 0.07 : 0.12;
   const jointGeo = new THREE.CylinderGeometry(width / 2, width / 2, thickness, 20);
 
   for (let i = 0; i < coords.length - 1; i++) {

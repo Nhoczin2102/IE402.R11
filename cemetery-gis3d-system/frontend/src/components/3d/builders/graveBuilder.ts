@@ -83,7 +83,7 @@ export function buildGraveUnit(
   unit.add(shadow);
 
   const plinth = new THREE.Mesh(shared.geometries.basePlinth, baseMat);
-  plinth.position.y = 0.11;
+  plinth.position.y = 0.1;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   unit.add(plinth);
@@ -94,45 +94,45 @@ export function buildGraveUnit(
 
   // 2. Phân loại hiển thị theo trạng thái dữ liệu
   if (isOccupied) {
-    // ĐÃ AN TÁNG -> Dựng đầy đủ ngôi mộ 3D + bia mộ + bát hương
+    // ĐÃ AN TÁNG -> Dựng đầy đủ ngôi mộ 3D + bia mộ + bát hương gọn trong 1.50m x 2.20m
     const slab = new THREE.Mesh(shared.geometries.mainSlab, slabMat);
-    slab.position.y = 0.4;
+    slab.position.y = 0.37;
     slab.castShadow = true;
     slab.receiveShadow = true;
     unit.add(slab);
 
     const accent = new THREE.Mesh(shared.geometries.topAccent, shared.materials.headstoneDark);
-    accent.position.y = 0.62;
+    accent.position.y = 0.58;
     accent.castShadow = true;
     accent.receiveShadow = true;
     unit.add(accent);
 
     const headstone = new THREE.Mesh(shared.geometries.headstone, shared.materials.headstoneDark);
-    headstone.position.set(0, 1.12, -1.06);
+    headstone.position.set(0, 0.98, -0.78);
     headstone.castShadow = true;
     headstone.receiveShadow = true;
     unit.add(headstone);
 
     const trim = new THREE.Mesh(shared.geometries.headstoneTrim, shared.materials.goldTrim);
-    trim.position.set(0, 1.68, -1.06);
+    trim.position.set(0, 1.47, -0.78);
     trim.castShadow = true;
     unit.add(trim);
 
     const bowl = new THREE.Mesh(shared.geometries.incenseBowl, shared.materials.incenseMetal);
-    bowl.position.set(0, 0.74, -0.58);
+    bowl.position.set(0, 0.7, -0.4);
     bowl.castShadow = true;
     unit.add(bowl);
 
     // Nhãn mã lô gắn đứng trên mặt bia mộ
-    labelMesh.position.set(0, 1.18, -0.93);
+    labelMesh.position.set(0, 1.02, -0.67);
     unit.add(labelMesh);
   } else if (isReserved) {
-    // ĐÃ ĐẶT TRƯỚC -> Dựng 4 cọc mốc góc + biển cọc đánh dấu đặt trước
+    // ĐÃ ĐẶT TRƯỚC -> 4 cọc mốc góc nằm gọn trong biên 1.50m x 2.20m
     const cornerCoords: [number, number][] = [
-      [-0.58, -1.08],
-      [0.58, -1.08],
-      [-0.58, 1.08],
-      [0.58, 1.08],
+      [-0.58, -0.94],
+      [0.58, -0.94],
+      [-0.58, 0.94],
+      [0.58, 0.94],
     ];
 
     cornerCoords.forEach(([cx, cz]) => {
@@ -148,21 +148,21 @@ export function buildGraveUnit(
 
     // Biển cắm đầu lô ghi mã lô đặt trước
     const signPost = new THREE.Mesh(reserveSignPostGeo, markerPostMat);
-    signPost.position.set(0, 0.48, -0.85);
+    signPost.position.set(0, 0.45, -0.68);
     signPost.castShadow = true;
 
     const signBoard = new THREE.Mesh(reserveSignBoardGeo, reserveBoardMat);
-    signBoard.position.set(0, 0.78, -0.85);
+    signBoard.position.set(0, 0.75, -0.68);
     signBoard.castShadow = true;
 
-    labelMesh.position.set(0, 0.78, -0.81);
+    labelMesh.position.set(0, 0.75, -0.64);
     labelMesh.scale.set(0.85, 0.85, 1);
 
     unit.add(signPost, signBoard, labelMesh);
   } else {
     // CÒN TRỐNG -> Chỉ để lô đất phẳng với nhãn mã lô nằm trên mặt nền
     labelMesh.rotation.x = -Math.PI / 2;
-    labelMesh.position.set(0, 0.23, 0);
+    labelMesh.position.set(0, 0.21, 0);
     unit.add(labelMesh);
   }
 
