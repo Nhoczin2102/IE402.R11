@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { InfrastructureItem } from '../../../services/cemeteryApi';
 import { getTerrainHeight } from './terrainBuilder';
+import { createMemorialMonument } from './memorialMonument';
 
 export interface BuildingMaterials {
   wall: THREE.Material;
@@ -133,132 +134,26 @@ export function buildGate3D(
 
 export function buildMonument3D(
   ring: [number, number][],
-  height: number,
-  stoneMat: THREE.Material,
-  accentMat: THREE.Material,
-  mats?: Pick<BuildingMaterials, 'darkStone' | 'lanternGlow' | 'shrubGreen' | 'roof'>
+  _height: number,
+  _stoneMat?: THREE.Material,
+  _accentMat?: THREE.Material,
+  _mats?: Pick<BuildingMaterials, 'darkStone' | 'lanternGlow' | 'shrubGreen' | 'roof'>
 ): THREE.Group {
-  const grp = new THREE.Group();
   const [cx, cz] = getRingCentroid(ring);
-  const baseY = getTerrainHeight(cx, cz);
+  const { width, depth } = getRingBounds(ring);
+  const baseY = getTerrainHeight(cx, cz) + 0.06;
 
-  const darkStone = mats?.darkStone || stoneMat;
-  const glowMat = mats?.lanternGlow || accentMat;
-  const shrubMat = mats?.shrubGreen || stoneMat;
-  const roofMat = mats?.roof || accentMat;
+  // Khớp bán kính đế tròn (5.45m) của Đài Tưởng Niệm Hoa Sen vừa khít quảng trường trung tâm (R ≈ 7.5m)
+  const plazaRadius = Math.max(width, depth) / 2;
+  const monumentScale = plazaRadius > 1 ? Number((plazaRadius / 5.45).toFixed(2)) : 1.35;
 
-  grp.position.set(cx, baseY, cz);
-
-  // 1. Quảng trường tròn 3 bậc tam cấp
-  const plaza1 = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.9, 0.28, 36), darkStone);
-  plaza1.position.y = 0.14;
-  plaza1.receiveShadow = true;
-
-  const plaza2 = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.1, 0.24, 36), stoneMat);
-  plaza2.position.y = 0.4;
-  plaza2.receiveShadow = true;
-
-  const plaza3 = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.9, 0.22, 32), darkStone);
-  plaza3.position.y = 0.63;
-  plaza3.receiveShadow = true;
-
-  // Vòng chỉ đồng trang trí trên mặt quảng trường
-  const plazaRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 4.85, 48), accentMat);
-  plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.y = 0.75;
-  grp.add(plaza1, plaza2, plaza3, plazaRing);
-
-  // 2. Bệ tượng đài bát giác giật cấp
-  const ped1 = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.1, 0.9, 8), stoneMat);
-  ped1.position.y = 1.19;
-  ped1.castShadow = true;
-  ped1.receiveShadow = true;
-
-  const pedTrim = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.7, 0.12, 8), accentMat);
-  pedTrim.position.y = 1.66;
-
-  const ped2 = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.0, 1.35, 8), darkStone);
-  ped2.position.y = 2.38;
-  ped2.castShadow = true;
-  ped2.receiveShadow = true;
-
-  // 4 tấm bia đồng ốp 4 mặt chính của bệ tượng đài
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.85, 0.12), accentMat);
-    plaque.position.set(Math.sin(a) * 2.68, 2.35, Math.cos(a) * 2.68);
-    plaque.rotation.y = a;
-    grp.add(plaque);
-  }
-  grp.add(ped1, pedTrim, ped2);
-
-  // 3. Thân tháp tưởng niệm (Obelisk) + 4 gờ nổi + đỉnh búp sen phát sáng ấm
-  const obeliskHeight = Math.max(7.5, height - 3.6);
-  const obelisk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.52, 1.48, obeliskHeight, 8),
-    accentMat
-  );
-  obelisk.position.y = 3.05 + obeliskHeight / 2;
-  obelisk.castShadow = true;
-
-  // 4 gờ đá dọc thân tháp tạo khối kiến trúc
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.24, obeliskHeight * 0.86, 0.28), stoneMat);
-    rib.position.set(Math.sin(a) * 1.02, 3.05 + obeliskHeight * 0.44, Math.cos(a) * 1.02);
-    rib.rotation.y = a;
-    rib.castShadow = true;
-    grp.add(rib);
-  }
-
-  // Cổ tháp & búp sen vàng trên đỉnh
-  const topY = 3.05 + obeliskHeight;
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.58, 0.32, 12), darkStone);
-  collar.position.y = topY + 0.14;
-
-  const lotusOrb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 16), glowMat);
-  lotusOrb.position.y = topY + 0.62;
-
-  const lotusTip = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.72, 12), accentMat);
-  lotusTip.position.y = topY + 1.12;
-  grp.add(obelisk, collar, lotusOrb, lotusTip);
-
-  // 4. 8 trụ đèn đá thấp & 4 bồn hoa đối xứng quanh quảng trường
-  for (let i = 0; i < 8; i++) {
-    const angle = (i * Math.PI) / 4 + Math.PI / 8;
-    const r = 6.55;
-    const lx = Math.cos(angle) * r;
-    const lz = Math.sin(angle) * r;
-
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.95, 8), stoneMat);
-    post.position.set(lx, 0.95, lz);
-    post.castShadow = true;
-
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), glowMat);
-    bulb.position.set(lx, 1.54, lz);
-
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.2, 4), roofMat);
-    cap.rotation.y = Math.PI / 4;
-    cap.position.set(lx, 1.78, lz);
-    grp.add(post, bulb, cap);
-  }
-
-  for (let i = 0; i < 4; i++) {
-    const angle = (i * Math.PI) / 2 + Math.PI / 4;
-    const r = 4.95;
-    const fx = Math.cos(angle) * r;
-    const fz = Math.sin(angle) * r;
-
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.44, 0.42, 12), darkStone);
-    pot.position.set(fx, 0.94, fz);
-    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 1), shrubMat);
-    bush.position.set(fx, 1.32, fz);
-    bush.scale.set(1.1, 0.75, 1.1);
-    bush.castShadow = true;
-    grp.add(pot, bush);
-  }
-
-  return grp;
+  return createMemorialMonument({
+    scale: monumentScale,
+    position: [cx, baseY, cz],
+    rotationY: 0,
+    castShadow: true,
+    includeLight: true,
+  });
 }
 
 function createWindowAssembly(
