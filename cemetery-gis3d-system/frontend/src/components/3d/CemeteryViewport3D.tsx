@@ -218,6 +218,10 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
         selectionRingRef.current.scale.set(pulse, pulse, 1);
       }
 
+      if (typeof infraGroupRef.current?.userData?.updateTrees === 'function') {
+        infraGroupRef.current.userData.updateTrees(elapsed, 1);
+      }
+
       controls.update();
       composer.render();
     };

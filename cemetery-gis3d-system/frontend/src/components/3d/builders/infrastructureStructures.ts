@@ -681,13 +681,33 @@ function createParkedCar3D(bodyColor: string, darkMat: THREE.Material, glassMat:
 }
 
 export function buildParkingLot3D(
-  ring: [number, number][],
+  rawRing: [number, number][],
   isGuest: boolean,
   parkingMat: THREE.Material,
-  mats: Pick<BuildingMaterials, 'stonePlinth' | 'darkStone' | 'lanternGlow'>
+  mats: Pick<BuildingMaterials, 'stonePlinth' | 'darkStone' | 'lanternGlow'>,
+  bigTreePositions: [number, number][] = []
 ): THREE.Group {
   const grp = new THREE.Group();
-  if (ring.length < 3) return grp;
+  if (rawRing.length < 3) return grp;
+
+  // Co nhẹ các góc bãi đỗ xe nằm gần 2 cây đại thụ (bán kính nhường 9.2m) để rễ bạnh & tán cây không đè lên sân đỗ xe
+  const TREE_CLEARANCE_M = 9.2;
+  const ring: [number, number][] = rawRing.map(([x, z]) => {
+    let nx = x;
+    let nz = z;
+    for (const [tx, tz] of bigTreePositions) {
+      const dx = nx - tx;
+      const dz = nz - tz;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.01 && d < TREE_CLEARANCE_M) {
+        const push = TREE_CLEARANCE_M - d;
+        // Ưu tiên lùi về phía Bắc (-Z) để giữ gọn lề trong bãi xe
+        nz -= push * 0.85;
+        nx += (dx / d) * push * 0.25;
+      }
+    }
+    return [nx, nz];
+  });
 
   const [cx, cz] = getRingCentroid(ring);
   const bounds = getRingBounds(ring);

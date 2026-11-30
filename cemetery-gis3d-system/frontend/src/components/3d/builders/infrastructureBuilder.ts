@@ -10,6 +10,11 @@ import {
   buildFence3D,
   buildParkingLot3D,
 } from './infrastructureStructures';
+import {
+  createTreeAssetPool,
+  createAncientBanyanTree,
+  createTallParkTree,
+} from './cemeteryTrees';
 function createExtrudedFootprint(
   ring: [number, number][],
   height: number,
@@ -36,35 +41,6 @@ function createExtrudedFootprint(
   return mesh;
 }
 
-function buildTree3D(
-  cx: number,
-  cz: number,
-  height: number,
-  isBig: boolean,
-  trunkMat: THREE.Material,
-  foliageMat: THREE.Material
-): THREE.Group {
-  const grp = new THREE.Group();
-  const baseY = getTerrainHeight(cx, cz);
-  const trunkH = isBig ? height * 0.35 : height * 0.4;
-  const trunkR = isBig ? 0.55 : 0.25;
-  const canopyR = isBig ? 4.0 : 1.7;
-
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(trunkR * 0.75, trunkR, trunkH, 8),
-    trunkMat
-  );
-  trunk.position.set(cx, baseY + trunkH / 2, cz);
-  trunk.castShadow = true;
-
-  const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(canopyR, 1), foliageMat);
-  canopy.position.set(cx, baseY + trunkH + canopyR * 0.72, cz);
-  canopy.castShadow = true;
-  canopy.receiveShadow = true;
-
-  grp.add(trunk, canopy);
-  return grp;
-}
 
 function buildRoadRibbon(road: RoadSegmentItem, roadMat: THREE.Material): THREE.Group | null {
   const coords = road.geojson?.coordinates;
@@ -168,9 +144,6 @@ export function createInfrastructureGroup(
     shrubGreen: new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.88 }),
   };
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4033', roughness: 0.95 });
-  const foliageBigMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.85 });
-  const foliageMedMat = new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.85 });
   const bushMat = new THREE.MeshStandardMaterial({ color: '#4d7c0f', roughness: 0.9 });
 
   // 1. Dựng toàn bộ tuyến đường giao thông & lối đi bộ nội bộ
@@ -182,6 +155,20 @@ export function createInfrastructureGroup(
     const ribbon = buildRoadRibbon(road, isWalkway ? walkwayMat : roadMat);
     if (ribbon) group.add(ribbon);
   }
+
+  // Thu trước tọa độ các cây đại thụ để bãi giữ xe tự nhường không gian cho rễ & tán cây
+  const bigTreePositions: [number, number][] = [];
+  for (const inf of infrastructures) {
+    if ((inf.ma_ha_tang || '').startsWith('HT-BIGTREE')) {
+      const r = extractPolygonRing(inf.geojson);
+      if (r.length >= 3) bigTreePositions.push(getRingCentroid(r));
+    }
+  }
+
+  const treePool = createTreeAssetPool();
+  const treeUpdaters: Array<(elapsedTime: number, windStrength?: number) => void> = [];
+  let bigTreeIdx = 0;
+  let parkTreeIdx = 0;
 
   // Gom tọa độ 165 bụi cây để dựng bằng 1 InstancedMesh duy nhất
   const bushPositions: [number, number, number][] = [];
@@ -203,7 +190,7 @@ export function createInfrastructureGroup(
       group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats, id));
     } else if (id.startsWith('HT-PARK')) {
       const isGuest = id.includes('GUEST');
-      group.add(buildParkingLot3D(ring, isGuest, parkingMat, buildingMats));
+      group.add(buildParkingLot3D(ring, isGuest, parkingMat, buildingMats, bigTreePositions));
     } else if (id.startsWith('HT-GATE')) {
       group.add(buildGate3D(ring, height || 6.0, gatePillarMat, gateRoofMat, id));
     } else if (id.startsWith('HT-MON')) {
@@ -215,10 +202,32 @@ export function createInfrastructureGroup(
       group.add(buildBuilding3D(ring, height || 7.5, buildingMats, bldTitle, _maxAnisotropy));
     } else if (id.startsWith('HT-BIGTREE')) {
       const [cx, cz] = getRingCentroid(ring);
-      group.add(buildTree3D(cx, cz, height || 14.0, true, trunkMat, foliageBigMat));
+      bigTreeIdx += 1;
+      const banyan = createAncientBanyanTree({
+        scale: Number(((height || 14.0) / 8.8).toFixed(2)),
+        position: [cx, getTerrainHeight(cx, cz) - 0.05, cz],
+        rotationY: bigTreeIdx * 1.15,
+        seed: bigTreeIdx * 7 + 3,
+        castShadow: true,
+        includeAerialRoots: true,
+        sharedPool: treePool,
+      });
+      treeUpdaters.push(banyan.userData.update);
+      group.add(banyan);
     } else if (id.startsWith('HT-TREE')) {
       const [cx, cz] = getRingCentroid(ring);
-      group.add(buildTree3D(cx, cz, height || 5.5, false, trunkMat, foliageMedMat));
+      parkTreeIdx += 1;
+      const parkTree = createTallParkTree({
+        variant: 'auto',
+        scale: Number(((height || 5.5) / 6.0).toFixed(2)),
+        position: [cx, getTerrainHeight(cx, cz) - 0.04, cz],
+        rotationY: parkTreeIdx * 0.95,
+        seed: parkTreeIdx,
+        castShadow: true,
+        sharedPool: treePool,
+      });
+      treeUpdaters.push(parkTree.userData.update);
+      group.add(parkTree);
     }
   }
 
@@ -239,6 +248,12 @@ export function createInfrastructureGroup(
     bushInstanced.receiveShadow = true;
     group.add(bushInstanced);
   }
+
+  group.userData.updateTrees = (elapsedTime: number, windStrength = 1): void => {
+    for (let i = 0; i < treeUpdaters.length; i++) {
+      treeUpdaters[i](elapsedTime, windStrength);
+    }
+  };
 
   return group;
 }
