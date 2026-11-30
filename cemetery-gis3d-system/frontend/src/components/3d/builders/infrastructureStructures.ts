@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { InfrastructureItem } from '../../../services/cemeteryApi';
 import { getTerrainHeight } from './terrainBuilder';
 import { createMemorialMonument } from './memorialMonument';
+import {
+  createMainEntranceGate,
+  createInnerCeremonialGate,
+  createStraightFence,
+  createCircularFence,
+} from './cemeteryGatesAndFence';
 
 export interface BuildingMaterials {
   wall: THREE.Material;
@@ -94,42 +100,40 @@ function createBuildingSignTexture(title: string, maxAnisotropy = 4): THREE.Canv
 
 export function buildGate3D(
   ring: [number, number][],
-  height: number,
-  pillarMat: THREE.Material,
-  roofMat: THREE.Material
+  _height: number,
+  _pillarMat?: THREE.Material,
+  _roofMat?: THREE.Material,
+  gateId = ''
 ): THREE.Group {
-  const grp = new THREE.Group();
   const [cx, cz] = getRingCentroid(ring);
-  const { width, depth } = getRingBounds(ring);
-  const baseY = getTerrainHeight(cx, cz);
+  const { width } = getRingBounds(ring);
+  const baseY = getTerrainHeight(cx, cz) + 0.04;
 
-  const pillarGeo = new THREE.BoxGeometry(1.1, height, 1.1);
-  const leftPillar = new THREE.Mesh(pillarGeo, pillarMat);
-  leftPillar.position.set(cx - width / 2 + 0.8, baseY + height / 2, cz);
-  leftPillar.castShadow = true;
-  leftPillar.receiveShadow = true;
+  // Cổng 1 (Cổng chính ngoài — Tam Quan có cánh cổng mở vào trong)
+  const isMainGate = gateId === 'HT-GATE-1' || (!gateId && width >= 11.5);
+  if (isMainGate) {
+    const mainScale = width > 2 ? Number((width / 10.08).toFixed(2)) : 1.25;
+    return createMainEntranceGate({
+      scale: mainScale,
+      position: [cx, baseY, cz],
+      rotationY: 0,
+      castShadow: true,
+      includeLights: true,
+      doorOpenAngle: 1.15,
+      includePathway: false,
+    });
+  }
 
-  const rightPillar = new THREE.Mesh(pillarGeo, pillarMat);
-  rightPillar.position.set(cx + width / 2 - 0.8, baseY + height / 2, cz);
-  rightPillar.castShadow = true;
-  rightPillar.receiveShadow = true;
-
-  const beam = new THREE.Mesh(
-    new THREE.BoxGeometry(width + 0.8, 1.0, Math.max(depth, 2.4)),
-    roofMat
-  );
-  beam.position.set(cx, baseY + height + 0.3, cz);
-  beam.castShadow = true;
-
-  const topRoof = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 0.72, 0.7, Math.max(depth * 0.8, 1.8)),
-    roofMat
-  );
-  topRoof.position.set(cx, baseY + height + 1.1, cz);
-  topRoof.castShadow = true;
-
-  grp.add(leftPillar, rightPillar, beam, topRoof);
-  return grp;
+  // Cổng 2 (Cổng phụ nội khu vòng tròn — Vòm Nghi Môn Hoa Sen)
+  const innerScale = width > 2 ? Number(Math.min(1.55, Math.max(1.1, width / 7.2)).toFixed(2)) : 1.3;
+  return createInnerCeremonialGate({
+    scale: innerScale,
+    position: [cx, baseY, cz],
+    rotationY: 0,
+    castShadow: true,
+    includeLights: true,
+    includePathway: false,
+  });
 }
 
 export function buildMonument3D(
@@ -780,73 +784,107 @@ export function buildParkingLot3D(
   return grp;
 }
 
+function extractFenceCenterline(ring: [number, number][]): [number, number][] {
+  const isClosed =
+    ring.length > 1 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1];
+  const pts = isClosed ? ring.slice(0, -1) : ring;
+  if (pts.length < 4) return pts;
+
+  // Đa giác hàng rào được sinh dạng dải (left + reversed(right)) với 2*N đỉnh
+  const half = Math.floor(pts.length / 2);
+  const centerline: [number, number][] = [];
+  for (let i = 0; i < half; i++) {
+    const a = pts[i];
+    const b = pts[pts.length - 1 - i];
+    centerline.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  }
+  return centerline;
+}
+
 export function buildFence3D(
   ring: [number, number][],
   height: number,
-  wallMat: THREE.Material,
-  mats: Pick<BuildingMaterials, 'darkStone' | 'roof' | 'lanternGlow'>
+  _wallMat?: THREE.Material,
+  _mats?: Pick<BuildingMaterials, 'darkStone' | 'roof' | 'lanternGlow'>,
+  fenceId = ''
 ): THREE.Group {
   const grp = new THREE.Group();
-  if (ring.length < 3) return grp;
+  grp.name = fenceId || 'CemeteryFenceSegment';
+  if (ring.length < 4) return grp;
 
-  const [cx, cz] = getRingCentroid(ring);
-  const baseY = getTerrainHeight(cx, cz);
+  const centerline = extractFenceCenterline(ring);
+  if (centerline.length < 2) return grp;
 
-  const shape = new THREE.Shape();
-  ring.forEach(([x, z], idx) => {
-    if (idx === 0) shape.moveTo(x, -z);
-    else shape.lineTo(x, -z);
-  });
+  const fenceH = Math.max(1.8, Math.min(2.6, height || 2.15));
 
-  // 1. Thân tường chính
-  const wallGeo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-  wallGeo.rotateX(-Math.PI / 2);
-  const wall = new THREE.Mesh(wallGeo, wallMat);
-  wall.position.y = baseY - 0.2;
-  wall.castShadow = true;
-  wall.receiveShadow = true;
-  grp.add(wall);
+  // 1. Các đoạn hàng rào vòng cung tròn quanh khu mộ (tâm (0, -21.5))
+  if (fenceId.startsWith('HT-FENCE-ARC')) {
+    const cx = 0;
+    const cz = -21.5;
+    const first = centerline[0];
+    const last = centerline[centerline.length - 1];
+    const radius = Math.hypot(first[0] - cx, first[1] - cz);
 
-  // 2. Mũ tường ngói/đá chụp trên đỉnh tường
-  const capGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
-  capGeo.rotateX(-Math.PI / 2);
-  const cap = new THREE.Mesh(capGeo, mats.roof);
-  cap.position.y = baseY + height - 0.2;
-  cap.castShadow = true;
-  grp.add(cap);
-
-  // 3. Hàng trụ cột đá + đèn cầu ánh sáng ấm dọc theo chiều dài tường (mỗi 12m)
-  let accDist = 0;
-  const pillarGeo = new THREE.BoxGeometry(1.15, height + 0.55, 1.15);
-  const pillarCapGeo = new THREE.ConeGeometry(0.88, 0.32, 4);
-  pillarCapGeo.rotateY(Math.PI / 4);
-  const lampGeo = new THREE.SphereGeometry(0.2, 10, 10);
-
-  // Chỉ duyệt nửa đầu danh sách đỉnh (mặt ngoài tường) để tránh đặt trùng 2 bên mép tường
-  const limit = Math.max(2, Math.floor(ring.length / 2));
-  for (let i = 0; i < limit - 1; i++) {
-    const [x1, z1] = ring[i];
-    const [x2, z2] = ring[i + 1];
-    const segLen = Math.hypot(x2 - x1, z2 - z1);
-    accDist += segLen;
-
-    if (i === 0 || accDist >= 12) {
-      accDist = 0;
-      const py = getTerrainHeight(x1, z1);
-
-      const pillar = new THREE.Mesh(pillarGeo, mats.darkStone);
-      pillar.position.set(x1, py + (height + 0.55) / 2 - 0.2, z1);
-      pillar.castShadow = true;
-      pillar.receiveShadow = true;
-
-      const pCap = new THREE.Mesh(pillarCapGeo, mats.roof);
-      pCap.position.set(x1, py + height + 0.5, z1);
-
-      const lamp = new THREE.Mesh(lampGeo, mats.lanternGlow);
-      lamp.position.set(x1, py + height + 0.78, z1);
-
-      grp.add(pillar, pCap, lamp);
+    let startAngle = Math.atan2(first[1] - cz, first[0] - cx);
+    let endAngle = Math.atan2(last[1] - cz, last[0] - cx);
+    // Đảm bảo cung chạy đúng chiều tăng dần từ startAngle -> endAngle như khi sinh SQL
+    if (endAngle <= startAngle) {
+      endAngle += Math.PI * 2;
     }
+
+    // Kéo sát 2 đầu cung dưới vào khít 2 bên hông trụ Cổng 2 (attachX ≈ 3.65m -> góc lệch ±0.081 rad quanh 90°)
+    const gate2HalfAngle = Math.asin(Math.min(0.9, 3.55 / Math.max(radius, 1)));
+    let includeStartPillar = true;
+    let includeEndPillar = true;
+    if (fenceId === 'HT-FENCE-ARC-SW') {
+      startAngle = Math.PI / 2 + gate2HalfAngle;
+      includeStartPillar = false;
+    } else if (fenceId === 'HT-FENCE-ARC-SE') {
+      endAngle = Math.PI / 2 - gate2HalfAngle;
+      includeEndPillar = false;
+    }
+
+    const arcFence = createCircularFence({
+      radius,
+      startAngle,
+      endAngle,
+      center: [cx, 0, cz],
+      bayLength: 3.6,
+      height: fenceH,
+      lanternInterval: 3,
+      includeStartPillar,
+      includeEndPillar,
+      castShadow: true,
+      includeLights: false,
+      getElevation: getTerrainHeight,
+    });
+    grp.add(arcFence);
+    return grp;
+  }
+
+  // 2. Các đoạn hàng rào thẳng & cạnh xéo chữ V (OUTER-W, OUTER-E...)
+  for (let i = 0; i < centerline.length - 1; i++) {
+    const [x1, z1] = centerline[i];
+    const [x2, z2] = centerline[i + 1];
+    if (Math.hypot(x2 - x1, z2 - z1) < 0.3) continue;
+
+    const seg = createStraightFence(
+      [x1, getTerrainHeight(x1, z1), z1],
+      [x2, getTerrainHeight(x2, z2), z2],
+      {
+        bayLength: 3.6,
+        height: fenceH,
+        lanternInterval: 3,
+        includeStartPillar: i === 0,
+        includeEndPillar: true,
+        castShadow: true,
+        includeLights: false,
+        getElevation: getTerrainHeight,
+      }
+    );
+    grp.add(seg);
   }
 
   return grp;

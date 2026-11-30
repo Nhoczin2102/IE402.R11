@@ -200,12 +200,12 @@ export function createInfrastructureGroup(
     }
 
     if (id.startsWith('HT-FENCE')) {
-      group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats));
+      group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats, id));
     } else if (id.startsWith('HT-PARK')) {
       const isGuest = id.includes('GUEST');
       group.add(buildParkingLot3D(ring, isGuest, parkingMat, buildingMats));
     } else if (id.startsWith('HT-GATE')) {
-      group.add(buildGate3D(ring, height || 6.0, gatePillarMat, gateRoofMat));
+      group.add(buildGate3D(ring, height || 6.0, gatePillarMat, gateRoofMat, id));
     } else if (id.startsWith('HT-MON')) {
       group.add(
         buildMonument3D(ring, height || 15.0, monumentStoneMat, monumentAccentMat, buildingMats)
