@@ -121,11 +121,9 @@ export function createMemorialMonument(options: MemorialMonumentOptions = {}): T
     pedestalGroup.add(ring);
   });
 
-  const createStairway = (): THREE.Group => {
+  const createStairway = (stairWidth: number, startZ: number, cheekDepth: number): THREE.Group => {
     const stairGroup = new THREE.Group();
     const stepCount = 6;
-    const stairWidth = 1.65;
-    const startZ = 4.92;
     const endZ = 3.25;
     const totalHeight = 1.26;
     const stepDepth = (startZ - endZ) / stepCount;
@@ -152,7 +150,7 @@ export function createMemorialMonument(options: MemorialMonumentOptions = {}): T
     cheekShape.closePath();
 
     const cheekGeo = new THREE.ExtrudeGeometry(cheekShape, {
-      depth: 0.18,
+      depth: cheekDepth,
       bevelEnabled: true,
       bevelThickness: 0.02,
       bevelSize: 0.02,
@@ -162,18 +160,30 @@ export function createMemorialMonument(options: MemorialMonumentOptions = {}): T
     [-1, 1].forEach((side) => {
       const cheek = applyShadow(new THREE.Mesh(cheekGeo, stoneTrimMat));
       cheek.rotation.y = Math.PI / 2;
-      cheek.position.set(side * (stairWidth / 2 + 0.09) - 0.09, 0.08, startZ + 0.06);
+      cheek.position.set(
+        side * (stairWidth / 2 + cheekDepth / 2) - cheekDepth / 2,
+        0.08,
+        startZ + 0.06
+      );
       stairGroup.add(cheek);
     });
 
     return stairGroup;
   };
 
-  for (let i = 0; i < 4; i++) {
-    const stair = createStairway();
-    stair.rotation.y = (i * Math.PI) / 2 + Math.PI / 4;
-    pedestalGroup.add(stair);
-  }
+  // 2 cầu thang LỚN phía trước (0° -> Cổng 2/Cổng 1) & phía sau (180° -> Trục Bắc)
+  [0, Math.PI].forEach((angleY) => {
+    const mainStair = createStairway(2.35, 5.15, 0.2);
+    mainStair.rotation.y = angleY;
+    pedestalGroup.add(mainStair);
+  });
+
+  // 4 cầu thang NHỎ khớp chính tâm 4 đường phụ xuyên tâm (±60°, ±120°)
+  [Math.PI / 3, -Math.PI / 3, (2 * Math.PI) / 3, -(2 * Math.PI) / 3].forEach((angleY) => {
+    const sideStair = createStairway(1.42, 4.92, 0.15);
+    sideStair.rotation.y = angleY;
+    pedestalGroup.add(sideStair);
+  });
 
   monumentGroup.add(pedestalGroup);
 
