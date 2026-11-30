@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { GraveLot } from '../../types/cemetery';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api').replace(/\/+$/, '');
 
 interface GraveDetailDrawerProps {
   grave: GraveLot | null;
@@ -33,6 +33,16 @@ interface LiveTopologyReport {
     co_vi_pham: boolean;
   };
   infrastructure_buffer: { co_vi_pham: boolean };
+  road_buffer?: {
+    co_vi_pham: boolean;
+    le_an_toan_toi_thieu_m?: number;
+    chi_tiet?: Array<{
+      ma_tuyen_duong: string;
+      ten_tuyen_duong: string;
+      khoang_cach_mep_duong_m: number;
+      vi_pham_hanh_lang_duong: boolean;
+    }>;
+  };
 }
 
 export const GraveDetailDrawer: React.FC<GraveDetailDrawerProps> = ({
@@ -231,27 +241,37 @@ export const GraveDetailDrawer: React.FC<GraveDetailDrawerProps> = ({
           </div>
 
           {liveTopo && (
-            <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
-              <div className="bg-slate-950/60 rounded-lg py-1">
+            <div className="grid grid-cols-2 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
+              <div className="bg-slate-950/60 rounded-lg py-1.5 px-1">
                 <div className="text-slate-400">Trong khu</div>
                 <div className={liveTopo.containment.hop_le ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
                   {liveTopo.containment.hop_le ? 'Đạt' : 'Lỗi'}
                 </div>
               </div>
-              <div className="bg-slate-950/60 rounded-lg py-1">
+              <div className="bg-slate-950/60 rounded-lg py-1.5 px-1">
                 <div className="text-slate-400">Lân cận</div>
                 <div className={!liveTopo.adjacency.co_vi_pham ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
                   {liveTopo.adjacency.so_lo_lan_can} lô
                 </div>
               </div>
-              <div className="bg-slate-950/60 rounded-lg py-1">
-                <div className="text-slate-400">Vùng đệm</div>
+              <div className="bg-slate-950/60 rounded-lg py-1.5 px-1">
+                <div className="text-slate-400">Vùng đệm HT</div>
                 <div className={!liveTopo.infrastructure_buffer.co_vi_pham ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
                   {!liveTopo.infrastructure_buffer.co_vi_pham ? 'An toàn' : 'Xâm phạm'}
                 </div>
               </div>
+              <div className="bg-slate-950/60 rounded-lg py-1.5 px-1">
+                <div className="text-slate-400">Hành lang đường</div>
+                <div className={!liveTopo.road_buffer?.co_vi_pham ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                  {liveTopo.road_buffer
+                    ? !liveTopo.road_buffer.co_vi_pham
+                      ? `An toàn${liveTopo.road_buffer.chi_tiet?.[0] ? ` (${liveTopo.road_buffer.chi_tiet[0].khoang_cach_mep_duong_m}m)` : ''}`
+                      : 'Xâm phạm'
+                    : '—'}
+                </div>
+              </div>
             </div>
-          )}
+          )} 
         </div>
       </div>
     </div>

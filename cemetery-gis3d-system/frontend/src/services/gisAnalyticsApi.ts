@@ -25,6 +25,7 @@ export interface TopologyAuditData {
   vi_pham_chua_trong_phan_khu: unknown[];
   vi_pham_chong_lap_lo_mo: unknown[];
   vi_pham_vung_dem_ha_tang: unknown[];
+  vi_pham_hanh_lang_giao_thong?: unknown[];
 }
 
 export async function fetchZonesCapacity(): Promise<ZoneCapacityItem[]> {
