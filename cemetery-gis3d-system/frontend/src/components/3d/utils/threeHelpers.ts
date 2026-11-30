@@ -121,16 +121,17 @@ export function createSharedGraveAssets(): SharedGraveAssets {
   const shadowTex = createContactShadowTexture();
 
   const geometries = {
-    basePlinth: new RoundedBoxGeometry(2.34, 0.22, 3.24, 3, 0.04),
-    mainSlab: new RoundedBoxGeometry(1.94, 0.36, 2.74, 3, 0.05),
-    topAccent: new RoundedBoxGeometry(1.56, 0.08, 2.25, 2, 0.025),
-    headstone: new RoundedBoxGeometry(1.48, 1.08, 0.24, 3, 0.04),
-    headstoneTrim: new RoundedBoxGeometry(1.58, 0.08, 0.28, 2, 0.02),
-    incenseBowl: new THREE.CylinderGeometry(0.16, 0.12, 0.18, 24),
-    subsurfaceVault: new THREE.BoxGeometry(1.85, 1.4, 2.6),
-    selectionRing: new THREE.RingGeometry(1.98, 2.24, 64),
-    labelPlane: new THREE.PlaneGeometry(1.24, 0.44),
-    contactShadow: new THREE.PlaneGeometry(3.2, 4.1),
+    // Khóa phủ bì bậc móng đúng ranh chuẩn 1.50m (ngang) x 2.20m (dài hướng tâm)
+    basePlinth: new RoundedBoxGeometry(1.5, 0.2, 2.2, 3, 0.03),
+    mainSlab: new RoundedBoxGeometry(1.24, 0.34, 1.88, 3, 0.04),
+    topAccent: new RoundedBoxGeometry(1.0, 0.08, 1.52, 2, 0.02),
+    headstone: new RoundedBoxGeometry(1.06, 0.92, 0.2, 3, 0.035),
+    headstoneTrim: new RoundedBoxGeometry(1.14, 0.07, 0.24, 2, 0.02),
+    incenseBowl: new THREE.CylinderGeometry(0.13, 0.1, 0.16, 20),
+    subsurfaceVault: new THREE.BoxGeometry(1.2, 1.4, 1.8),
+    selectionRing: new THREE.RingGeometry(1.38, 1.56, 64),
+    labelPlane: new THREE.PlaneGeometry(0.92, 0.34),
+    contactShadow: new THREE.PlaneGeometry(1.85, 2.55),
   };
 
   const materials = {

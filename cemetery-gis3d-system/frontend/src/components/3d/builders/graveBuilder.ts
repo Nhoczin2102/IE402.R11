@@ -10,7 +10,7 @@ const MONUMENT_CENTER_Z = -21.5;
 const markerPostGeo = new THREE.CylinderGeometry(0.055, 0.065, 0.65, 10);
 const markerCapGeo = new THREE.SphereGeometry(0.085, 12, 12);
 const reserveSignPostGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.72, 10);
-const reserveSignBoardGeo = new THREE.BoxGeometry(0.95, 0.34, 0.06);
+const reserveSignBoardGeo = new THREE.BoxGeometry(0.88, 0.32, 0.06);
 
 const markerPostMat = new THREE.MeshStandardMaterial({
   color: '#f59e0b',
