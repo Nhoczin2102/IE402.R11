@@ -13,6 +13,10 @@ interface SearchFilterSidebarProps {
   routeActive: boolean;
   onToggleRoute: () => void;
   onOpenAllocateModal: () => void;
+  filterSection?: string;
+  filterStatus?: string;
+  onFilterSectionChange?: (section: string) => void;
+  onFilterStatusChange?: (status: string) => void;
 }
 
 export const SearchFilterSidebar: React.FC<SearchFilterSidebarProps> = ({
@@ -22,6 +26,10 @@ export const SearchFilterSidebar: React.FC<SearchFilterSidebarProps> = ({
   routeActive,
   onToggleRoute,
   onOpenAllocateModal,
+  filterSection,
+  filterStatus,
+  onFilterSectionChange,
+  onFilterStatusChange,
 }) => {
   const [activeTab, setActiveTab] = useState<'list' | 'analytics'>('list');
 
@@ -71,7 +79,15 @@ export const SearchFilterSidebar: React.FC<SearchFilterSidebarProps> = ({
       </div>
 
       {activeTab === 'list' ? (
-        <GraveListTab graves={graves} selectedGrave={selectedGrave} onSelectGrave={onSelectGrave} />
+        <GraveListTab
+          graves={graves}
+          selectedGrave={selectedGrave}
+          onSelectGrave={onSelectGrave}
+          filterSection={filterSection}
+          filterStatus={filterStatus}
+          onFilterSectionChange={onFilterSectionChange}
+          onFilterStatusChange={onFilterStatusChange}
+        />
       ) : (
         <GisAnalyticsTab refreshTrigger={graves.length} />
       )}

@@ -4,89 +4,176 @@ import { getTerrainHeight } from './terrainBuilder';
 import {
   extractPolygonRing,
   getRingCentroid,
+  getRingBounds,
   buildGate3D,
   buildMonument3D,
   buildBuilding3D,
   buildFence3D,
-  buildParkingLot3D,
 } from './infrastructureStructures';
 import {
   createTreeAssetPool,
   createAncientBanyanTree,
   createTallParkTree,
 } from './cemeteryTrees';
+import {
+  createParkingAssetPool,
+  createRectangularParkingLot,
+} from './cemeteryParkingLot';
+import {
+  createRoadAssetPool,
+  createRoadRibbon3D,
+  createRoadIntersectionOctagon3D,
+  detectMajorIntersections,
+  classifyRoadKind,
+  RoadAvoidZone,
+  RoadKind,
+  RoadSegmentRef,
+} from './cemeteryRoads';
 import { createHedgeAssetPool } from './fenceHedge';
-function createExtrudedFootprint(
-  ring: [number, number][],
-  height: number,
-  material: THREE.Material,
-  yOffset = -0.2,
-  castShadow = true
-): THREE.Mesh | null {
-  if (ring.length < 3) return null;
-  const shape = new THREE.Shape();
-  ring.forEach(([x, z], idx) => {
-    // Khi xoay -PI/2 quanh trục X: (shapeX, shapeY) -> (x, 0, -shapeY)
-    if (idx === 0) shape.moveTo(x, -z);
-    else shape.lineTo(x, -z);
-  });
 
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-  geometry.rotateX(-Math.PI / 2);
-
-  const [cx, cz] = getRingCentroid(ring);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.y = getTerrainHeight(cx, cz) + yOffset;
-  mesh.castShadow = castShadow;
-  mesh.receiveShadow = true;
-  return mesh;
+interface NormalizedRoad {
+  id: string;
+  kind: RoadKind;
+  width: number;
+  points: [number, number][];
+  suppressStartCap: boolean;
+  suppressEndCap: boolean;
 }
 
+interface PlannedParkingLot {
+  id: string;
+  isGuest: boolean;
+  cx: number;
+  cz: number;
+  localWidth: number;
+  localDepth: number;
+  rotationY: number;
+  worldRectPoly: [number, number][];
+}
 
-function buildRoadRibbon(road: RoadSegmentItem, roadMat: THREE.Material): THREE.Group | null {
-  const coords = road.geojson?.coordinates;
-  if (!coords || coords.length < 2) return null;
+function buildRotatedRectPoly(
+  cx: number,
+  cz: number,
+  localWidth: number,
+  localDepth: number,
+  rotationY: number
+): [number, number][] {
+  const hw = localWidth / 2;
+  const hd = localDepth / 2;
+  const cos = Math.cos(rotationY);
+  const sin = Math.sin(rotationY);
+  const corners: [number, number][] = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+    [-hw, -hd],
+  ];
+  return corners.map(([lx, lz]) => [
+    cx + lx * cos + lz * sin,
+    cz - lx * sin + lz * cos,
+  ]);
+}
 
-  const grp = new THREE.Group();
-  const width = Number(road.chieu_rong_duong) || 3.0;
-  const isWalkway =
-    width < 2.0 ||
-    road.loai_duong === 'LOI_DI_BO' ||
-    String(road.ma_tuyen_duong || '').startsWith('TD-WALK');
+function planParkingAndSnapRoad(
+  id: string,
+  ring: [number, number][],
+  normalizedRoads: NormalizedRoad[]
+): PlannedParkingLot {
+  const isGuest = id.includes('GUEST');
+  const [rawCx, rawCz] = getRingCentroid(ring);
+  const bounds = getRingBounds(ring);
 
-  // Đường chính cao hơn lối đi bộ để tránh z-fighting tại ngã ba
-  const baseElevationOffset = isWalkway ? 0.045 : 0.08;
-  const thickness = isWalkway ? 0.07 : 0.12;
-  const jointGeo = new THREE.CylinderGeometry(width / 2, width / 2, thickness, 20);
+  let bestRoad: NormalizedRoad | null = null;
+  let bestEnd: 'start' | 'end' = 'end';
+  let bestDist = 28;
+  let bestA: [number, number] = [0, rawCz];
+  let bestB: [number, number] = [rawCx, rawCz];
 
-  for (let i = 0; i < coords.length - 1; i++) {
-    const [x1, z1] = coords[i];
-    const [x2, z2] = coords[i + 1];
-    const p1 = new THREE.Vector3(x1, getTerrainHeight(x1, z1) + baseElevationOffset, z1);
-    const p2 = new THREE.Vector3(x2, getTerrainHeight(x2, z2) + baseElevationOffset, z2);
-    const len = p1.distanceTo(p2);
-    if (len < 0.05) continue;
+  for (const road of normalizedRoads) {
+    if (road.kind === 'walkway' || road.kind === 'ring_road' || road.points.length < 2) {
+      continue;
+    }
+    const pts = road.points;
+    const candidates: Array<{
+      end: 'start' | 'end';
+      a: [number, number];
+      b: [number, number];
+    }> = [
+      { end: 'start', a: pts[1], b: pts[0] },
+      { end: 'end', a: pts[pts.length - 2], b: pts[pts.length - 1] },
+    ];
 
-    const segMesh = new THREE.Mesh(new THREE.BoxGeometry(width, thickness, len), roadMat);
-    segMesh.position.copy(p1).add(p2).multiplyScalar(0.5);
-    segMesh.lookAt(p2);
-    segMesh.receiveShadow = true;
-    grp.add(segMesh);
-
-    const startJoint = new THREE.Mesh(jointGeo, roadMat);
-    startJoint.position.copy(p1);
-    startJoint.receiveShadow = true;
-    grp.add(startJoint);
-
-    if (i === coords.length - 2) {
-      const endJoint = new THREE.Mesh(jointGeo, roadMat);
-      endJoint.position.copy(p2);
-      endJoint.receiveShadow = true;
-      grp.add(endJoint);
+    for (const cand of candidates) {
+      const d = Math.hypot(cand.b[0] - rawCx, cand.b[1] - rawCz);
+      const weightedDist = road.kind === 'branch_road' ? d : d + 8;
+      if (weightedDist < bestDist) {
+        bestDist = weightedDist;
+        bestRoad = road;
+        bestEnd = cand.end;
+        bestA = cand.a;
+        bestB = cand.b;
+      }
     }
   }
 
-  return grp;
+  let dirX = isGuest ? -1 : 1;
+  let dirZ = 0;
+  if (bestRoad) {
+    const vx = bestB[0] - bestA[0];
+    const vz = bestB[1] - bestA[1];
+    const vLen = Math.hypot(vx, vz);
+    if (vLen > 0.2) {
+      dirX = vx / vLen;
+      dirZ = vz / vLen;
+    }
+  }
+
+  const alongX = Math.abs(dirX) >= Math.abs(dirZ);
+  const spanAlongRoad = alongX ? bounds.width : bounds.depth;
+  const spanPerpRoad = alongX ? bounds.depth : bounds.width;
+
+  const localDepth = Math.min(18.5, Math.max(14, Number((spanAlongRoad * 0.76).toFixed(2))));
+  const localWidth = Math.min(22, Math.max(15.5, Number((spanPerpRoad * 0.72).toFixed(2))));
+  const rotationY = Math.atan2(-dirX, -dirZ);
+
+  let cx = rawCx;
+  let cz = rawCz;
+
+  if (bestRoad) {
+    const projDist = (rawCx - bestA[0]) * dirX + (rawCz - bestA[1]) * dirZ;
+    const minCenterDist =
+      Math.hypot(bestB[0] - bestA[0], bestB[1] - bestA[1]) * 0.65 + localDepth / 2;
+    const finalDist = Math.max(projDist, minCenterDist);
+
+    cx = bestA[0] + dirX * finalDist;
+    cz = bestA[1] + dirZ * finalDist;
+
+    const entryX = cx - dirX * (localDepth / 2);
+    const entryZ = cz - dirZ * (localDepth / 2);
+    const snappedEnd: [number, number] = [entryX + dirX * 0.22, entryZ + dirZ * 0.22];
+
+    if (bestEnd === 'start') {
+      bestRoad.points[0] = snappedEnd;
+      bestRoad.suppressStartCap = true;
+    } else {
+      bestRoad.points[bestRoad.points.length - 1] = snappedEnd;
+      bestRoad.suppressEndCap = true;
+    }
+  }
+
+  const worldRectPoly = buildRotatedRectPoly(cx, cz, localWidth, localDepth, rotationY);
+
+  return {
+    id,
+    isGuest,
+    cx,
+    cz,
+    localWidth,
+    localDepth,
+    rotationY,
+    worldRectPoly,
+  };
 }
 
 export function createInfrastructureGroup(
@@ -97,10 +184,6 @@ export function createInfrastructureGroup(
   const group = new THREE.Group();
   group.name = 'CemeteryInfrastructureGroup';
 
-  // Vật liệu dùng chung để tối ưu draw call & bộ nhớ GPU
-  const roadMat = new THREE.MeshStandardMaterial({ color: '#cdb5e1', roughness: 0.88, metalness: 0.05 });
-  const walkwayMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85, metalness: 0.05 });
-  const parkingMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.92, metalness: 0.05 });
   const fenceMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.75, metalness: 0.15 });
   const gatePillarMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.6, metalness: 0.1 });
   const gateRoofMat = new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.5, metalness: 0.2 });
@@ -145,35 +228,117 @@ export function createInfrastructureGroup(
     shrubGreen: new THREE.MeshStandardMaterial({ color: '#166534', roughness: 0.88 }),
   };
 
+  // Chuẩn hóa mạng lưới đường
+  const normalizedRoads: NormalizedRoad[] = [];
+  roads.forEach((road, idx) => {
+    const coords = road.geojson?.coordinates;
+    if (!coords || coords.length < 2) return;
+    const id = String(road.ma_tuyen_duong || `ROAD-${idx}`);
+    const width = Number(road.chieu_rong_duong) || 3.0;
+    const kind = classifyRoadKind(id, road.loai_duong || '', width);
+    normalizedRoads.push({
+      id,
+      kind,
+      width,
+      points: coords.map((c) => [c[0], c[1]]),
+      suppressStartCap: false,
+      suppressEndCap: false,
+    });
+  });
 
-  // 1. Dựng toàn bộ tuyến đường giao thông & lối đi bộ nội bộ
-  for (const road of roads) {
-    const isWalkway =
-      Number(road.chieu_rong_duong) < 2.0 ||
-      road.loai_duong === 'LOI_DI_BO' ||
-      String(road.ma_tuyen_duong || '').startsWith('TD-WALK');
-    const ribbon = buildRoadRibbon(road, isWalkway ? walkwayMat : roadMat);
-    if (ribbon) group.add(ribbon);
-  }
-
-  // Thu trước tọa độ các cây đại thụ để bãi giữ xe tự nhường không gian cho rễ & tán cây
-  const bigTreePositions: [number, number][] = [];
+  // Thu vị trí cổng, tượng đài, nhà tang lễ/lưu tro cốt để đèn trụ lùn tự động né
+  const lampAvoidZones: RoadAvoidZone[] = [];
   for (const inf of infrastructures) {
-    if ((inf.ma_ha_tang || '').startsWith('HT-BIGTREE')) {
+    const id = inf.ma_ha_tang || '';
+    if (id.startsWith('HT-GATE') || id.startsWith('HT-MON') || id.startsWith('HT-BLD')) {
       const r = extractPolygonRing(inf.geojson);
-      if (r.length >= 3) bigTreePositions.push(getRingCentroid(r));
+      if (r.length >= 3) {
+        const [gx, gz] = getRingCentroid(r);
+        const bounds = getRingBounds(r);
+        const radius = id.startsWith('HT-MON')
+          ? 9.2
+          : id.startsWith('HT-GATE')
+            ? 5.0
+            : Math.max(bounds.width, bounds.depth) * 0.42;
+        lampAvoidZones.push({ x: gx, z: gz, radius });
+      }
     }
   }
 
+  // Bắt khớp các bãi đỗ xe chữ nhật thẳng trục với đầu đường nhánh
+  const plannedParkingMap = new Map<string, PlannedParkingLot>();
+  const parkingClipPolys: [number, number][][] = [];
+  for (const inf of infrastructures) {
+    const id = inf.ma_ha_tang || '';
+    if (id.startsWith('HT-PARK')) {
+      const r = extractPolygonRing(inf.geojson);
+      if (r.length >= 3) {
+        const planned = planParkingAndSnapRoad(id, r, normalizedRoads);
+        plannedParkingMap.set(id, planned);
+        parkingClipPolys.push(planned.worldRectPoly);
+      }
+    }
+  }
+
+  // Tự động phát hiện nút ngã tư chính để đặt Quảng trường Bát Giác
+  const majorIntersections = detectMajorIntersections(normalizedRoads);
+
+  const allRoadSegments: RoadSegmentRef[] = [];
+  for (const road of normalizedRoads) {
+    for (let i = 0; i < road.points.length - 1; i++) {
+      allRoadSegments.push({
+        roadId: road.id,
+        p1: road.points[i],
+        p2: road.points[i + 1],
+        width: road.width,
+      });
+    }
+  }
+
+  const roadPool = createRoadAssetPool();
+  const parkingPool = createParkingAssetPool();
   const treePool = createTreeAssetPool();
   const hedgePool = createHedgeAssetPool();
+
+  const disposers: Array<() => void> = [];
   const treeUpdaters: Array<(elapsedTime: number, windStrength?: number) => void> = [];
+
+  // 1. Dựng toàn bộ mạng lưới đường lát đá ô vuông, viền cam đất & đèn trụ đá lùn
+  normalizedRoads.forEach((road, idx) => {
+    const isMainOrBranch = road.kind === 'main_avenue' || road.kind === 'branch_road';
+    const ribbon = createRoadRibbon3D({
+      roadId: road.id,
+      kind: road.kind,
+      width: road.width,
+      points: road.points,
+      roadIndex: idx,
+      parkingPolys: parkingClipPolys,
+      allRoadSegments,
+      intersections: majorIntersections,
+      lampAvoidZones,
+      suppressStartCap: road.suppressStartCap,
+      suppressEndCap: road.suppressEndCap,
+      getElevation: getTerrainHeight,
+      includeCurbs: isMainOrBranch,
+      includePathLanterns: isMainOrBranch,
+      lanternSpacing: 6.8,
+      sharedPool: roadPool,
+    });
+    disposers.push(ribbon.userData.dispose);
+    group.add(ribbon);
+  });
+
+  // 1b. Dựng Quảng trường Bát Giác đồng tâm tại ngã tư trung tâm
+  majorIntersections.forEach((node) => {
+    const octPlaza = createRoadIntersectionOctagon3D(node, getTerrainHeight, roadPool, true);
+    disposers.push(octPlaza.userData.dispose);
+    group.add(octPlaza);
+  });
+
+  // 2. Dựng các đối tượng hạ tầng theo tiền tố ma_ha_tang
   let bigTreeIdx = 0;
   let parkTreeIdx = 0;
 
-  // Bụi cây cũ (HT-BUSH) đã được thay thế bằng dải bồn cây & hoa liền mạch bao quanh toàn bộ hàng rào
-
-  // 2. Dựng 187 đối tượng hạ tầng theo tiền tố ma_ha_tang
   for (const inf of infrastructures) {
     const id = inf.ma_ha_tang || '';
     const height = Number(inf.chieu_cao_3d) || 2.0;
@@ -187,8 +352,21 @@ export function createInfrastructureGroup(
     if (id.startsWith('HT-FENCE')) {
       group.add(buildFence3D(ring, height || 2.4, fenceMat, buildingMats, id, hedgePool));
     } else if (id.startsWith('HT-PARK')) {
-      const isGuest = id.includes('GUEST');
-      group.add(buildParkingLot3D(ring, isGuest, parkingMat, buildingMats, bigTreePositions));
+      const planned = plannedParkingMap.get(id);
+      if (planned) {
+        const parkingLot = createRectangularParkingLot({
+          width: planned.localWidth,
+          depth: planned.localDepth,
+          position: [planned.cx, getTerrainHeight(planned.cx, planned.cz), planned.cz],
+          rotationY: planned.rotationY,
+          occupancyRatio: planned.isGuest ? 0.6 : 0.45,
+          seed: planned.isGuest ? 11 : 27,
+          padTopY: 0.106,
+          sharedPool: parkingPool,
+        });
+        disposers.push(parkingLot.userData.dispose);
+        group.add(parkingLot);
+      }
     } else if (id.startsWith('HT-GATE')) {
       group.add(buildGate3D(ring, height || 6.0, gatePillarMat, gateRoofMat, id));
     } else if (id.startsWith('HT-MON')) {
@@ -229,11 +407,24 @@ export function createInfrastructureGroup(
     }
   }
 
-
   group.userData.updateTrees = (elapsedTime: number, windStrength = 1): void => {
     for (let i = 0; i < treeUpdaters.length; i++) {
       treeUpdaters[i](elapsedTime, windStrength);
     }
+  };
+
+  group.userData.dispose = (): void => {
+    disposers.forEach((fn) => fn());
+    roadPool.dispose();
+    parkingPool.dispose();
+    treePool.dispose();
+    hedgePool.dispose();
+    fenceMat.dispose();
+    gatePillarMat.dispose();
+    gateRoofMat.dispose();
+    monumentStoneMat.dispose();
+    monumentAccentMat.dispose();
+    Object.values(buildingMats).forEach((m) => m.dispose());
   };
 
   return group;

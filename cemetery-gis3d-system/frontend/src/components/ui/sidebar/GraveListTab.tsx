@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Search, MapPin } from 'lucide-react';
 import { GraveLot } from '../../../types/cemetery';
 
@@ -8,6 +8,10 @@ interface GraveListTabProps {
   graves: GraveLot[];
   selectedGrave: GraveLot | null;
   onSelectGrave: (grave: GraveLot) => void;
+  filterSection?: string;
+  filterStatus?: string;
+  onFilterSectionChange?: (section: string) => void;
+  onFilterStatusChange?: (status: string) => void;
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -16,17 +20,43 @@ const STATUS_BADGE: Record<string, string> = {
   'Đã đặt trước': 'bg-amber-500/15 text-amber-300 border-amber-500/30',
 };
 
-export const GraveListTab: React.FC<GraveListTabProps> = ({ graves, selectedGrave, onSelectGrave }) => {
+export const GraveListTab: React.FC<GraveListTabProps> = ({
+  graves,
+  selectedGrave,
+  onSelectGrave,
+  filterSection,
+  filterStatus,
+  onFilterSectionChange,
+  onFilterStatusChange,
+}) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterSection, setFilterSection] = useState('ALL');
-  const [filterStatus, setFilterStatus] = useState('ALL');
+  const [internalSection, setInternalSection] = useState('ALL');
+  const [internalStatus, setInternalStatus] = useState('ALL');
+
+  const currentSection = filterSection ?? internalSection;
+  const currentStatus = filterStatus ?? internalStatus;
+
+  const handleSectionChange = (value: string) => {
+    setInternalSection(value);
+    onFilterSectionChange?.(value);
+  };
+
+  const handleStatusChange = (value: string) => {
+    setInternalStatus(value);
+    onFilterStatusChange?.(value);
+  };
+
+  const sectionOptions = useMemo(
+    () => Array.from(new Set(graves.map((g) => g.ma_phan_khu).filter(Boolean))).sort(),
+    [graves]
+  );
 
   const filteredGraves = graves.filter((g) => {
     const matchText =
       g.ma_lo_dat.toLowerCase().includes(searchQuery.toLowerCase()) ||
       Boolean(g.nguoi_mat?.ho_ten?.toLowerCase().includes(searchQuery.toLowerCase()));
-    const matchSec = filterSection === 'ALL' || g.ma_phan_khu === filterSection;
-    const matchStat = filterStatus === 'ALL' || g.trang_thai === filterStatus;
+    const matchSec = currentSection === 'ALL' || g.ma_phan_khu === currentSection;
+    const matchStat = currentStatus === 'ALL' || g.trang_thai === currentStatus;
     return matchText && matchSec && matchStat;
   });
 
@@ -46,19 +76,21 @@ export const GraveListTab: React.FC<GraveListTabProps> = ({ graves, selectedGrav
 
         <div className="grid grid-cols-2 gap-2">
           <select
-            value={filterSection}
-            onChange={(e) => setFilterSection(e.target.value)}
+            value={currentSection}
+            onChange={(e) => handleSectionChange(e.target.value)}
             className="bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-emerald-500/70"
           >
             <option value="ALL">Tất cả phân khu</option>
-            <option value="Khu A">Khu A (Đồi Đông)</option>
-            <option value="Khu B">Khu B (Trung Tâm)</option>
-            <option value="Khu C">Khu C (Đồi Tây)</option>
+            {sectionOptions.map((sec) => (
+              <option key={sec} value={sec}>
+                {sec}
+              </option>
+            ))}
           </select>
 
           <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
+            value={currentStatus}
+            onChange={(e) => handleStatusChange(e.target.value)}
             className="bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-emerald-500/70"
           >
             <option value="ALL">Mọi trạng thái</option>

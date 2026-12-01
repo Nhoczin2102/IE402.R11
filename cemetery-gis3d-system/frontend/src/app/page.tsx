@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { GraveLot } from '../types/cemetery';
 import { cemeteryApi, InfrastructureItem, RoadSegmentItem } from '../services/cemeteryApi';
@@ -21,6 +21,8 @@ export default function CemeteryGIS3DPage() {
   const [infrastructures, setInfrastructures] = useState<InfrastructureItem[]>([]);
   const [roads, setRoads] = useState<RoadSegmentItem[]>([]);
   const [selectedGrave, setSelectedGrave] = useState<GraveLot | null>(null);
+  const [filterSection, setFilterSection] = useState('ALL');
+  const [filterStatus, setFilterStatus] = useState('ALL');
   const [showWireframe, setShowWireframe] = useState(false);
   const [slopeHeatmap, setSlopeHeatmap] = useState(false);
   const [showSubsurface, setShowSubsurface] = useState(false);
@@ -33,17 +35,6 @@ export default function CemeteryGIS3DPage() {
   } | null>(null);
   const [cameraPreset, setCameraPreset] = useState<'overview' | 'top' | 'reset'>('overview');
   const [isAllocateOpen, setIsAllocateOpen] = useState(false);
-
-  const loadAllSpatialData = useCallback(async () => {
-    const [gravesRes, infraData, roadsData] = await Promise.all([
-      cemeteryApi.fetchGraves(),
-      cemeteryApi.fetchInfrastructures(),
-      cemeteryApi.fetchRoads(),
-    ]);
-    setGraves(gravesRes.data);
-    setInfrastructures(infraData);
-    setRoads(roadsData);
-  }, []);
 
   // Tải dữ liệu khởi tạo từ Backend PostGIS khi mở trang
   useEffect(() => {
@@ -64,6 +55,21 @@ export default function CemeteryGIS3DPage() {
       isMounted = false;
     };
   }, []);
+
+  // Tập mã lô cần phát sáng theo phân khu / trạng thái đang chọn lọc
+  const highlightedLotCodes = useMemo(() => {
+    if (filterSection === 'ALL' && filterStatus === 'ALL') return null;
+    return new Set(
+      graves
+        .filter((g) => {
+          const matchSec = filterSection === 'ALL' || g.ma_phan_khu === filterSection;
+          const matchStat = filterStatus === 'ALL' || g.trang_thai === filterStatus;
+          return matchSec && matchStat;
+        })
+        .map((g) => g.ma_lo_dat)
+    );
+  }, [graves, filterSection, filterStatus]);
+
   // Định tuyến 3D Dijkstra từ Cổng chính
   const handleToggleRoute = async () => {
     if (routeInfo) {
@@ -166,6 +172,10 @@ export default function CemeteryGIS3DPage() {
           routeActive={Boolean(routeInfo)}
           onToggleRoute={handleToggleRoute}
           onOpenAllocateModal={() => setIsAllocateOpen(true)}
+          filterSection={filterSection}
+          filterStatus={filterStatus}
+          onFilterSectionChange={setFilterSection}
+          onFilterStatusChange={setFilterStatus}
         />
 
         <main className="flex-1 min-h-0 h-full relative">
@@ -185,15 +195,22 @@ export default function CemeteryGIS3DPage() {
             onMeasureResult={setMeasureResult}
             routePath={routeInfo ? routeInfo.path : null}
             cameraPreset={cameraPreset}
+            highlightedLotCodes={highlightedLotCodes}
           />
 
           {/* Thẻ hiển thị kết quả định tuyến 3D */}
           {routeInfo && selectedGrave && (
             <div className="absolute left-5 top-5 bg-cyan-950/90 backdrop-blur-xl border border-cyan-500/60 rounded-xl px-4 py-3 text-xs text-cyan-100 shadow-xl z-20">
-              <div className="font-bold text-cyan-300">LỘ TRÌNH 3D TỪ CỔNG CHÍNH &rarr; {selectedGrave.ma_lo_dat}</div>
+              <div className="font-bold text-cyan-300">
+                LỘ TRÌNH 3D TỪ CỔNG CHÍNH &rarr; {selectedGrave.ma_lo_dat}
+              </div>
               <div className="mt-1 flex items-center gap-4 font-mono">
-                <span>Quãng đường 3D: <b>{routeInfo.distance} m</b></span>
-                <span>Đi bộ dự kiến: <b>~{routeInfo.minutes} phút</b></span>
+                <span>
+                  Quãng đường 3D: <b>{routeInfo.distance} m</b>
+                </span>
+                <span>
+                  Đi bộ dự kiến: <b>~{routeInfo.minutes} phút</b>
+                </span>
               </div>
             </div>
           )}
@@ -202,7 +219,7 @@ export default function CemeteryGIS3DPage() {
           {measureMode && (
             <div className="absolute left-1/2 -translate-x-1/2 top-4 bg-slate-900/95 border border-cyan-500/60 text-cyan-200 px-4 py-2 rounded-full text-xs shadow-lg z-20">
               {measureResult
-                ? `Khoảng cách 3D (${measureResult.fromLot} → ${measureResult.toLot}): ${measureResult.distance3D} m (ΔH = ${measureResult.deltaZ} m)`
+                ? `Khoảng cách 3D (${measureResult.from} → ${measureResult.to}): ${measureResult.distance3D} m (ΔH = ${measureResult.deltaZ} m)`
                 : 'Chế độ đo khoảng cách đang bật: Chọn 2 lô mộ liên tiếp để xem khoảng cách không gian 3D'}
             </div>
           )}

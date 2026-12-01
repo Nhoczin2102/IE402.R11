@@ -36,6 +36,7 @@ interface CemeteryViewport3DProps {
   onMeasureResult?: (result: MeasureResult | null) => void;
   routePath: [number, number, number][] | null;
   cameraPreset: 'overview' | 'top' | 'reset';
+  highlightedLotCodes?: Set<string> | null;
 }
 
 export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
@@ -51,6 +52,7 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
   onMeasureResult,
   routePath,
   cameraPreset,
+  highlightedLotCodes,
 }) => {
   const [isNight, setIsNight] = useState(true);
 
@@ -66,6 +68,7 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
   const routeGroupRef = useRef<THREE.Group | null>(null);
   const measureGroupRef = useRef<THREE.Group | null>(null);
   const selectionRingRef = useRef<THREE.Mesh | null>(null);
+  const highlightCurtainsRef = useRef<THREE.Mesh[]>([]);
   const hoveredUnitRef = useRef<THREE.Group | null>(null);
   const sharedRef = useRef<SharedGraveAssets | null>(null);
   const targetFlyPos = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
@@ -140,7 +143,7 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     controls.target.set(0, 0, -5);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.screenSpacePanning = false; // Kéo chuột phải trượt ngang trên mặt đất như bản đồ 3D
+    controls.screenSpacePanning = false;
     controls.rotateSpeed = 0.78;
     controls.panSpeed = 1.05;
     controls.zoomSpeed = 1.15;
@@ -156,7 +159,6 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     });
     controlsRef.current = controls;
 
-    // Điều khiển bàn phím WASD / phím mũi tên để di chuyển mượt trên mặt đất (rất tiện cho laptop/trackpad)
     const pressedKeys = new Set<string>();
     const isTypingTarget = (el: EventTarget | null) => {
       const tag = (el as HTMLElement | null)?.tagName;
@@ -249,11 +251,17 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
         selectionRingRef.current.scale.set(pulse, pulse, 1);
       }
 
+      if (highlightCurtainsRef.current.length > 0) {
+        const glowScaleY = 0.85 + Math.sin(elapsed * 3.4) * 0.18;
+        for (let i = 0; i < highlightCurtainsRef.current.length; i++) {
+          highlightCurtainsRef.current[i].scale.y = glowScaleY;
+        }
+      }
+
       if (typeof infraGroupRef.current?.userData?.updateTrees === 'function') {
         infraGroupRef.current.userData.updateTrees(elapsed, 1);
       }
 
-      // Di chuyển mặt đất mượt bằng WASD / phím mũi tên (tốc độ tự tỷ lệ theo độ cao camera)
       if (pressedKeys.size > 0) {
         const moveSpeed = Math.max(18, camera.position.distanceTo(controls.target) * 0.7) * delta;
         const forward = new THREE.Vector3();
@@ -275,7 +283,6 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
         }
       }
 
-      // Giữ tâm nhìn trong khuôn viên nghĩa trang & không bao giờ để camera chui xuống dưới mặt đồi
       controls.target.x = THREE.MathUtils.clamp(controls.target.x, -65, 65);
       controls.target.z = THREE.MathUtils.clamp(controls.target.z, -68, 68);
       controls.target.y = THREE.MathUtils.clamp(controls.target.y, -2, 18);
@@ -340,16 +347,26 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
     disposeGroup(group, shared.geoSet, shared.matSet);
     selectionRingRef.current = null;
     hoveredUnitRef.current = null;
+    highlightCurtainsRef.current = [];
 
     const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
 
     graves.forEach((grave) => {
       const isSelected = selectedGrave?.ma_lo_dat === grave.ma_lo_dat;
-      const { unit, ring } = buildGraveUnit(grave, isSelected, showSubsurface, shared, maxAnisotropy);
+      const isHighlighted = Boolean(highlightedLotCodes?.has(grave.ma_lo_dat));
+      const { unit, ring, highlightCurtain } = buildGraveUnit(
+        grave,
+        isSelected,
+        showSubsurface,
+        shared,
+        maxAnisotropy,
+        isHighlighted
+      );
       if (ring) selectionRingRef.current = ring;
+      if (highlightCurtain) highlightCurtainsRef.current.push(highlightCurtain);
       group.add(unit);
     });
-  }, [graves, selectedGrave, showSubsurface]);
+  }, [graves, selectedGrave, showSubsurface, highlightedLotCodes]);
 
   useEffect(() => {
     const rGroup = routeGroupRef.current;

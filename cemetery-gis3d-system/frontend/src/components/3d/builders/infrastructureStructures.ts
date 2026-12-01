@@ -724,7 +724,7 @@ export function buildParkingLot3D(
     if (idx === 0) shape.moveTo(x, -z);
     else shape.lineTo(x, -z);
   });
-  const padGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false });
+ const padGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false });
   padGeo.rotateX(-Math.PI / 2);
   const pad = new THREE.Mesh(padGeo, parkingMat);
   pad.position.y = baseY - 0.02;
@@ -734,7 +734,7 @@ export function buildParkingLot3D(
   // 2. Kẻ vạch ô đỗ xe & gờ chặn bánh (chỉ đặt các ô nằm trọn trong đa giác)
   const lineMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
   const wheelStopMat = mats.stonePlinth;
-  const surfaceY = baseY + 0.15;
+  const surfaceY = baseY + 0.11;
   const validStalls: [number, number][] = [];
 
   const rowStepZ = 9.6;
