@@ -15,6 +15,8 @@ export interface SharedGraveAssets {
     selectionRing: THREE.RingGeometry;
     labelPlane: THREE.PlaneGeometry;
     contactShadow: THREE.PlaneGeometry;
+    highlightRim: THREE.BufferGeometry;
+    highlightCurtain: THREE.CylinderGeometry;
   };
   materials: {
     occupiedBase: THREE.MeshPhysicalMaterial;
@@ -30,6 +32,12 @@ export interface SharedGraveAssets {
     subsurfaceVault: THREE.MeshPhysicalMaterial;
     selectionRing: THREE.MeshBasicMaterial;
     contactShadow: THREE.MeshBasicMaterial;
+    highlightEmptyRim: THREE.MeshStandardMaterial;
+    highlightReservedRim: THREE.MeshStandardMaterial;
+    highlightOccupiedRim: THREE.MeshStandardMaterial;
+    highlightEmptyCurtain: THREE.MeshBasicMaterial;
+    highlightReservedCurtain: THREE.MeshBasicMaterial;
+    highlightOccupiedCurtain: THREE.MeshBasicMaterial;
   };
 }
 
@@ -113,12 +121,36 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createHighlightCurtainTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 16;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.22)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.85)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createSharedGraveAssets(): SharedGraveAssets {
   const darkGraniteTex = createProceduralTexture('granite', '#1e293b', 'rgba(148,163,184,0.16)', 2, 2);
   const blackGraniteTex = createProceduralTexture('granite', '#0f172a', 'rgba(203,213,225,0.14)', 2, 2);
   const amberGraniteTex = createProceduralTexture('granite', '#b45309', 'rgba(253,230,138,0.16)', 2, 2);
   const tealGraniteTex = createProceduralTexture('granite', '#0f766e', 'rgba(153,246,228,0.14)', 2, 2);
   const shadowTex = createContactShadowTexture();
+  const curtainTex = createHighlightCurtainTexture();
+
+  const highlightCurtain = new THREE.CylinderGeometry(1, 1, 0.85, 4, 1, true);
+  highlightCurtain.rotateY(Math.PI / 4);
+  highlightCurtain.scale(1.62 / Math.SQRT2, 1, 2.32 / Math.SQRT2);
+  highlightCurtain.translate(0, 0.425, 0);
 
   const geometries = {
     // Khóa phủ bì bậc móng đúng ranh chuẩn 1.50m (ngang) x 2.20m (dài hướng tâm)
@@ -132,6 +164,8 @@ export function createSharedGraveAssets(): SharedGraveAssets {
     selectionRing: new THREE.RingGeometry(1.38, 1.56, 64),
     labelPlane: new THREE.PlaneGeometry(0.92, 0.34),
     contactShadow: new THREE.PlaneGeometry(1.85, 2.55),
+    highlightRim: new RoundedBoxGeometry(1.62, 0.08, 2.32, 2, 0.03),
+    highlightCurtain,
   };
 
   const materials = {
@@ -236,6 +270,48 @@ export function createSharedGraveAssets(): SharedGraveAssets {
       transparent: true,
       depthWrite: false,
       opacity: 0.72,
+    }),
+    highlightEmptyRim: new THREE.MeshStandardMaterial({
+      color: '#34d399',
+      emissive: '#10b981',
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+    }),
+    highlightReservedRim: new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+    }),
+    highlightOccupiedRim: new THREE.MeshStandardMaterial({
+      color: '#7dd3fc',
+      emissive: '#38bdf8',
+      emissiveIntensity: 1.35,
+      roughness: 0.25,
+    }),
+    highlightEmptyCurtain: new THREE.MeshBasicMaterial({
+      color: '#34d399',
+      map: curtainTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    highlightReservedCurtain: new THREE.MeshBasicMaterial({
+      color: '#fbbf24',
+      map: curtainTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    highlightOccupiedCurtain: new THREE.MeshBasicMaterial({
+      color: '#60a5fa',
+      map: curtainTex,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     }),
   };
 

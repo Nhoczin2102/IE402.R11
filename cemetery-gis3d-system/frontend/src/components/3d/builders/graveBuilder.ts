@@ -34,8 +34,9 @@ export function buildGraveUnit(
   isSelected: boolean,
   showSubsurface: boolean,
   shared: SharedGraveAssets,
-  maxAnisotropy: number
-): { unit: THREE.Group; ring: THREE.Mesh | null } {
+  maxAnisotropy: number,
+  isHighlighted = false
+): { unit: THREE.Group; ring: THREE.Mesh | null; highlightCurtain: THREE.Mesh | null } {
   const unit = new THREE.Group();
   unit.userData.graveData = grave;
 
@@ -122,7 +123,38 @@ export function buildGraveUnit(
     unit.add(vault);
   }
 
-  return { unit, ring };
+  // 5. Hiệu ứng phát sáng theo trạng thái khi người dùng lọc phân loại
+  let highlightCurtain: THREE.Mesh | null = null;
+  if (isHighlighted) {
+    const rawStatus = (grave.trang_thai || '').toLowerCase();
+    const isStatusOccupied =
+      rawStatus.includes('an táng') || rawStatus.includes('an tang') || rawStatus.includes('occupied');
+    const isStatusReserved =
+      !isStatusOccupied &&
+      (rawStatus.includes('đặt') || rawStatus.includes('dat') || rawStatus.includes('reserved'));
+
+    const rimMat = isStatusOccupied
+      ? shared.materials.highlightOccupiedRim
+      : isStatusReserved
+        ? shared.materials.highlightReservedRim
+        : shared.materials.highlightEmptyRim;
+
+    const curtainMat = isStatusOccupied
+      ? shared.materials.highlightOccupiedCurtain
+      : isStatusReserved
+        ? shared.materials.highlightReservedCurtain
+        : shared.materials.highlightEmptyCurtain;
+
+    const rim = new THREE.Mesh(shared.geometries.highlightRim, rimMat);
+    rim.position.y = 0.045;
+    unit.add(rim);
+
+    highlightCurtain = new THREE.Mesh(shared.geometries.highlightCurtain, curtainMat);
+    highlightCurtain.position.y = 0.08;
+    unit.add(highlightCurtain);
+  }
+
+  return { unit, ring, highlightCurtain };
 }
 
 export function populateRouteGroup(routeGroup: THREE.Group, routePath: [number, number, number][]): void {
