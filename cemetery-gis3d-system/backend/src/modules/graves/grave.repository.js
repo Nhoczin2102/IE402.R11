@@ -290,9 +290,11 @@ const validateCandidateLot = async (
       ) AS khoang_cach_tim_duong_m
     FROM tuyen_giao_thong td
     CROSS JOIN candidate c
-    WHERE ST_Intersects(
+    WHERE COALESCE(td.chieu_rong_duong, 0) >= 2.0
+      AND td.ma_tuyen_duong NOT LIKE 'TD-WALK%'
+      AND ST_Intersects(
       ${toMeterExpr('c.geom')},
-      ST_Buffer(${toMeterExpr('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0 + 0.6)
+      ST_Buffer(${toMeterExpr('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0)
     );
   `;
 

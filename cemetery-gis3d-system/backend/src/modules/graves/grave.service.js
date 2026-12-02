@@ -248,7 +248,7 @@ const createGraveWithTopologyCheck = async (payload) => {
     if (check.roadViolations && check.roadViolations.length > 0) {
       violations.push({
         rule: 'ROAD_CORRIDOR_BUFFER',
-        message: `Lô mộ quá sát hoặc đè mép đường (cần cách mép đường >= 0.6m): ${check.roadViolations
+        message: `Lô mộ xâm phạm hành lang mặt đường: ${check.roadViolations
           .map((r) => `${r.ten_tuyen_duong} (rộng ${r.chieu_rong_duong}m)`)
           .join(', ')}.`,
       });
