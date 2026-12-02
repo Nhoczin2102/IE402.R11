@@ -116,8 +116,8 @@ export function buildGraveUnit(
     unit.add(ring);
   }
 
-  // 4. Huyệt ngầm (nếu người dùng bật chế độ Trục Z)
-  if (showSubsurface) {
+  // 4. Huyệt ngầm (chỉ hiển thị cho các lô ĐÃ AN TÁNG khi bật chế độ Trục Z)
+  if (showSubsurface && isOccupied) {
     const vault = new THREE.Mesh(shared.geometries.subsurfaceVault, shared.materials.subsurfaceVault);
     vault.position.y = -0.72;
     unit.add(vault);
