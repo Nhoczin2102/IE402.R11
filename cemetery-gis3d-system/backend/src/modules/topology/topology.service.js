@@ -83,7 +83,7 @@ const inspectGraveTopology = async (maLoDat, searchRadiusMeters = 10) => {
     },
     road_buffer: {
       co_vi_pham: hasRoadViolation,
-      le_an_toan_toi_thieu_m: 0.6,
+      le_an_toan_toi_thieu_m: 0,
       chi_tiet: roadDetails,
     },
   };

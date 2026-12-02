@@ -95,11 +95,13 @@ const checkRoadCorridorBuffers = async (maLoDat) => {
       ) AS khoang_cach_mep_duong_m,
       ST_Intersects(
         ${toMeter2D('l.geom_3d')},
-        ST_Buffer(${toMeter2D('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0 + 0.6)
+        ST_Buffer(${toMeter2D('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0)
       ) AS violates_road_buffer
     FROM lo_dat l
     CROSS JOIN tuyen_giao_thong td
     WHERE l.ma_lo_dat = $1
+      AND COALESCE(td.chieu_rong_duong, 0) >= 2.0
+      AND td.ma_tuyen_duong NOT LIKE 'TD-WALK%'
     ORDER BY khoang_cach_mep_duong_m ASC;
   `;
   const { rows } = await db.query(sql, [maLoDat]);
@@ -170,9 +172,11 @@ const auditAllTopology = async () => {
       ) AS khoang_cach_mep_duong_m
     FROM lo_dat l
     JOIN tuyen_giao_thong td
-      ON ST_Intersects(
+      ON COALESCE(td.chieu_rong_duong, 0) >= 2.0
+     AND td.ma_tuyen_duong NOT LIKE 'TD-WALK%'
+     AND ST_Intersects(
         ${toMeter2D('l.geom_3d')},
-        ST_Buffer(${toMeter2D('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0 + 0.6)
+        ST_Buffer(${toMeter2D('td.geom_3d')}, COALESCE(td.chieu_rong_duong, 3.0) / 2.0)
       );
   `;
 
