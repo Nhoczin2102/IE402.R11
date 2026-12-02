@@ -158,22 +158,35 @@ export function buildGraveUnit(
 }
 
 export function populateRouteGroup(routeGroup: THREE.Group, routePath: [number, number, number][]): void {
-  const points = routePath.map(([x, , z]) => new THREE.Vector3(x, getTerrainHeight(x, z) + 0.35, z));
-  const curve = new THREE.CatmullRomCurve3(points);
-  const tubeGeo = new THREE.TubeGeometry(curve, Math.max(points.length * 16, 32), 0.16, 12, false);
+  const rawPts = routePath.map(([x, , z]) => new THREE.Vector3(x, getTerrainHeight(x, z) + 0.34, z));
+  const points: THREE.Vector3[] = [];
+  for (const pt of rawPts) {
+    if (points.length === 0 || points[points.length - 1].distanceTo(pt) > 0.08) {
+      points.push(pt);
+    }
+  }
+  if (points.length < 2) return;
+
+  // Dùng CurvePath gồm các đoạn thẳng bám khít tim đường (tránh CatmullRomCurve3 uốn võng lấn ra bãi cỏ ở ngã rẽ)
+  const curvePath = new THREE.CurvePath<THREE.Vector3>();
+  for (let i = 0; i < points.length - 1; i++) {
+    curvePath.add(new THREE.LineCurve3(points[i], points[i + 1]));
+  }
+
+  const tubeGeo = new THREE.TubeGeometry(curvePath, Math.max(points.length * 10, 40), 0.15, 10, false);
   const tubeMat = new THREE.MeshPhysicalMaterial({
     color: '#38bdf8',
     emissive: '#0284c7',
-    emissiveIntensity: 0.75,
-    roughness: 0.18,
+    emissiveIntensity: 0.65,
+    roughness: 0.22,
     metalness: 0.1,
-    clearcoat: 0.9,
+    clearcoat: 0.85,
   });
 
   const tube = new THREE.Mesh(tubeGeo, tubeMat);
   routeGroup.add(tube);
 
-  const nodeGeo = new THREE.SphereGeometry(0.28, 16, 16);
+  const nodeGeo = new THREE.SphereGeometry(0.26, 16, 16);
   const nodeMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc' });
 
   [points[0], points[points.length - 1]].forEach((pt) => {

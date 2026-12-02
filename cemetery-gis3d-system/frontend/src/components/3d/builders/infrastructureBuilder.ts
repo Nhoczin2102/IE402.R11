@@ -17,8 +17,10 @@ import {
 } from './cemeteryTrees';
 import {
   createParkingAssetPool,
-  createRectangularParkingLot,
-} from './cemeteryParkingLot';
+  createVisitorParkingLot,
+  createStaffParkingLot,
+  createStaffSurroundDecor,
+} from './cemeteryParkingLots';
 import {
   createRoadAssetPool,
   createRoadRibbon3D,
@@ -45,6 +47,10 @@ interface PlannedParkingLot {
   isGuest: boolean;
   cx: number;
   cz: number;
+  scale: number;
+  entryWidth: number;
+  outerStallsPerRow: number;
+  centerStallsPerSide: number;
   localWidth: number;
   localDepth: number;
   rotationY: number;
@@ -129,29 +135,39 @@ function planParkingAndSnapRoad(
     }
   }
 
-  const alongX = Math.abs(dirX) >= Math.abs(dirZ);
-  const spanAlongRoad = alongX ? bounds.width : bounds.depth;
-  const spanPerpRoad = alongX ? bounds.depth : bounds.width;
+  const roadWidth = bestRoad ? bestRoad.width : isGuest ? 4.0 : 3.2;
 
-  const localDepth = Math.min(18.5, Math.max(14, Number((spanAlongRoad * 0.76).toFixed(2))));
-  const localWidth = Math.min(22, Math.max(15.5, Number((spanPerpRoad * 0.72).toFixed(2))));
-  const rotationY = Math.atan2(-dirX, -dirZ);
+  // Cấu hình kích thước mở rộng hợp lý theo quỹ đất thực tế của từng cánh:
+  // - Bãi xe KHÁCH (trái): 8 ô/hàng ngoài + 5 ô/bên giữa, scale 1.05 (~27.3m x 22.05m), miệng vào bên +X
+  // - Bãi xe NHÂN VIÊN (phải): scale 1.18 (~14.4m dọc đường x 17.9m ngang), miệng vào bên +Z xoay về -X
+  const outerStallsPerRow = 8;
+  const centerStallsPerSide = 5;
+  const scale = isGuest ? 1.05 : 1.18;
+  const entryWidth = Number((roadWidth / scale).toFixed(2));
+
+  const rawLotW = isGuest ? Math.max(18, outerStallsPerRow * 2.45 + 6.4) : 15.2;
+  const rawLotD = isGuest ? 21.0 : 12.2;
+  const localWidth = Number((rawLotW * scale).toFixed(2));
+  const localDepth = Number((rawLotD * scale).toFixed(2));
+
+  // Chiều sâu dọc theo hướng đường đi vào:
+  // - Visitor lot: lối vào nằm ở cạnh +X => dọc đường là localWidth, rotationY = atan2(dirZ, -dirX)
+  // - Staff lot:   lối vào nằm ở cạnh +Z => dọc đường là localDepth, rotationY = atan2(-dirX, -dirZ)
+  const spanAlongEntry = isGuest ? localWidth : localDepth;
+  const rotationY = isGuest ? Math.atan2(dirZ, -dirX) : Math.atan2(-dirX, -dirZ);
 
   let cx = rawCx;
   let cz = rawCz;
 
   if (bestRoad) {
-    const projDist = (rawCx - bestA[0]) * dirX + (rawCz - bestA[1]) * dirZ;
-    const minCenterDist =
-      Math.hypot(bestB[0] - bestA[0], bestB[1] - bestA[1]) * 0.65 + localDepth / 2;
-    const finalDist = Math.max(projDist, minCenterDist);
+    // Neo miệng lối vào trực tiếp tại đầu nhánh đường `bestB` (tọa độ tuyệt đối, không cộng dồn từ bestA)
+    const entryX = bestB[0] - dirX * 0.45;
+    const entryZ = bestB[1] - dirZ * 0.45;
 
-    cx = bestA[0] + dirX * finalDist;
-    cz = bestA[1] + dirZ * finalDist;
+    cx = entryX + dirX * (spanAlongEntry / 2);
+    cz = entryZ + dirZ * (spanAlongEntry / 2);
 
-    const entryX = cx - dirX * (localDepth / 2);
-    const entryZ = cz - dirZ * (localDepth / 2);
-    const snappedEnd: [number, number] = [entryX + dirX * 0.22, entryZ + dirZ * 0.22];
+    const snappedEnd: [number, number] = [entryX + dirX * 0.32, entryZ + dirZ * 0.32];
 
     if (bestEnd === 'start') {
       bestRoad.points[0] = snappedEnd;
@@ -169,6 +185,10 @@ function planParkingAndSnapRoad(
     isGuest,
     cx,
     cz,
+    scale,
+    entryWidth,
+    outerStallsPerRow,
+    centerStallsPerSide,
     localWidth,
     localDepth,
     rotationY,
@@ -354,18 +374,51 @@ export function createInfrastructureGroup(
     } else if (id.startsWith('HT-PARK')) {
       const planned = plannedParkingMap.get(id);
       if (planned) {
-        const parkingLot = createRectangularParkingLot({
-          width: planned.localWidth,
-          depth: planned.localDepth,
-          position: [planned.cx, getTerrainHeight(planned.cx, planned.cz), planned.cz],
-          rotationY: planned.rotationY,
-          occupancyRatio: planned.isGuest ? 0.6 : 0.45,
-          seed: planned.isGuest ? 11 : 27,
-          padTopY: 0.106,
-          sharedPool: parkingPool,
-        });
+        const baseY = getTerrainHeight(planned.cx, planned.cz);
+        const parkingLot = planned.isGuest
+          ? createVisitorParkingLot({
+              scale: planned.scale,
+              position: [planned.cx, baseY, planned.cz],
+              rotationY: planned.rotationY,
+              elevationY: 0.11,
+              entryWidth: planned.entryWidth,
+              outerStallsPerRow: planned.outerStallsPerRow,
+              centerStallsPerSide: planned.centerStallsPerSide,
+              includeVehicles: true,
+              castShadow: true,
+              sharedPool: parkingPool,
+            })
+          : createStaffParkingLot({
+              scale: planned.scale,
+              position: [planned.cx, baseY, planned.cz],
+              rotationY: planned.rotationY,
+              elevationY: 0.11,
+              entryWidth: planned.entryWidth,
+              includeVehicles: true,
+              includeCanopies: true,
+              castShadow: true,
+              sharedPool: parkingPool,
+            });
         disposers.push(parkingLot.userData.dispose);
         group.add(parkingLot);
+
+        // Trang trí 2 cụm tiểu cảnh ghế đá + bồn hoa + đèn vườn ở khoảng đất trống Bắc & Nam bãi xe nhân viên
+        if (!planned.isGuest) {
+          const decorSpots: Array<{ x: number; z: number; rot: number }> = [
+            { x: planned.cx - 0.6, z: planned.cz - planned.localWidth / 2 - 4.4, rot: 0 },
+            { x: planned.cx - 2.4, z: planned.cz + planned.localWidth / 2 + 4.6, rot: 0.35 },
+          ];
+          decorSpots.forEach((spot) => {
+            const decor = createStaffSurroundDecor(
+              [spot.x, getTerrainHeight(spot.x, spot.z), spot.z],
+              spot.rot,
+              parkingPool,
+              true
+            );
+            disposers.push(decor.userData.dispose);
+            group.add(decor);
+          });
+        }
       }
     } else if (id.startsWith('HT-GATE')) {
       group.add(buildGate3D(ring, height || 6.0, gatePillarMat, gateRoofMat, id));
@@ -392,6 +445,17 @@ export function createInfrastructureGroup(
       group.add(banyan);
     } else if (id.startsWith('HT-TREE')) {
       const [cx, cz] = getRingCentroid(ring);
+      // Bỏ qua cây nếu nằm lọt bên trong diện tích bãi giữ xe hoặc tiểu cảnh nghỉ chân
+      let overlapsParkingOrDecor = false;
+      for (const p of plannedParkingMap.values()) {
+        const halfX = (p.isGuest ? p.localWidth : p.localDepth) / 2 + 1.6;
+        const halfZ = (p.isGuest ? p.localDepth : p.localWidth) / 2 + 1.6;
+        if (Math.abs(cx - p.cx) < halfX && Math.abs(cz - p.cz) < halfZ) {
+          overlapsParkingOrDecor = true;
+          break;
+        }
+      }
+      if (overlapsParkingOrDecor) continue;
       parkTreeIdx += 1;
       const parkTree = createTallParkTree({
         variant: 'auto',

@@ -430,6 +430,31 @@ export const CemeteryViewport3D: React.FC<CemeteryViewport3DProps> = ({
         <span>{isNight ? '☀️ Chế độ Ngày' : '🌙 Chế độ Đêm'}</span>
       </button>
 
+      {slopeHeatmap && (
+        <div className="pointer-events-none absolute top-14 right-4 z-10 w-52 rounded-xl border border-slate-700/80 bg-slate-900/88 p-2.5 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
+          <div className="mb-1.5 flex items-center justify-between font-semibold text-amber-300">
+            <span>Phân tích Cao độ DEM</span>
+            <span className="font-mono text-[10px] text-slate-400">đồng mức 1.5m</span>
+          </div>
+          <div
+            className="h-2.5 w-full rounded-full border border-slate-700/80"
+            style={{
+              background:
+                'linear-gradient(90deg, #1d4ed8 0%, #06b6d4 25%, #22c55e 50%, #eab308 75%, #ef4444 100%)',
+            }}
+          />
+          <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-300">
+            <span>-4.5m</span>
+            <span>0.0m</span>
+            <span>+4.5m</span>
+          </div>
+          <div className="mt-0.5 flex justify-between text-[9px] text-slate-400">
+            <span>Trũng thoát nước</span>
+            <span>Đỉnh đồi cao</span>
+          </div>
+        </div>
+      )}
+
       {/* Thanh điều khiển góc nhìn nhanh & Zoom */}
       <div className="absolute bottom-4 right-4 z-10 flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/85 p-1 text-[11px] font-medium text-slate-200 shadow-lg backdrop-blur-md">

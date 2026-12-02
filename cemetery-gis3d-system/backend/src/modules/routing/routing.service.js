@@ -9,8 +9,10 @@ const routingRepository = require('./routing.repository');
 const db = require('../../config/database');
 
 const NODE_SNAP_TOLERANCE_M = 0.45;
-const JUNCTION_SNAP_TOLERANCE_M = 2.2;
-const WALKWAY_ENDPOINT_SNAP_M = 5.2;
+const JUNCTION_SNAP_TOLERANCE_M = 2.0;
+const WALKWAY_ENDPOINT_SNAP_M = 8.0;
+const MONUMENT_CENTER = { x: 0, z: -21.5 };
+const MONUMENT_SAFE_RADIUS_M = 8.8; // Ôm trọn cả 2 cầu thang lớn + 4 cầu thang nhỏ của Đài Tưởng Niệm
 
 const addEdge = (graph, u, v, weight) => {
   if (u === v || !Number.isFinite(weight)) return;
@@ -66,7 +68,27 @@ const projectPointOnSegment2D = (px, pz, a, b) => {
 };
 
 /**
- * Kiểm tra đoạn thẳng 2D (p1 -> p2) có đâm xuyên qua bất kỳ vật cản nào (mộ khác, tượng đài, nhà, cây) không.
+ * Tìm giao điểm 2D thực sự giữa 2 đoạn thẳng (a1-a2) và (b1-b2) để bảo đảm mọi ngã ba/ngã tư đều liên thông.
+ */
+const intersectSegments2D = (a1, a2, b1, b2) => {
+  const x1 = a1[0], y1 = a1[2];
+  const x2 = a2[0], y2 = a2[2];
+  const x3 = b1[0], y3 = b1[2];
+  const x4 = b2[0], y4 = b2[2];
+
+  const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+  if (Math.abs(denom) < 1e-6) return null;
+
+  const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
+  const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
+  if (t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98) {
+    return { x: x1 + t * (x2 - x1), z: y1 + t * (y2 - y1) };
+  }
+  return null;
+};
+
+/**
+ * Kiểm tra đoạn thẳng 2D (p1 -> p2) có đâm xuyên qua bất kỳ vật cản nào (mộ hàng xóm, tượng đài, nhà, cây) không.
  */
 const segmentHitsObstacle = (x1, z1, x2, z2, obstacles, ignoreTargetX, ignoreTargetZ) => {
   const p1 = [x1, 0, z1];
@@ -76,7 +98,7 @@ const segmentHitsObstacle = (x1, z1, x2, z2, obstacles, ignoreTargetX, ignoreTar
     // Bỏ qua chính ngôi mộ đích đang dẫn đường tới
     if (
       obs.type === 'GRAVE' &&
-      Math.hypot(obs.x - ignoreTargetX, obs.z - ignoreTargetZ) < 0.85
+      Math.hypot(obs.x - ignoreTargetX, obs.z - ignoreTargetZ) < 0.95
     ) {
       continue;
     }
@@ -146,7 +168,10 @@ const buildGraphFromPostgisRoads = (roadRows) => {
   const graph = {};
   const nodeKeys = [];
   const edges = [];
+  const edgeMeta = new Map(); // "u|v" -> 'main' | 'walkway'
   const walkwayEndpoints = [];
+
+  const edgeKey = (u, v) => (u < v ? `${u}|${v}` : `${v}|${u}`);
 
   const findOrCreateNode = (x, z) => {
     const y = getTerrainHeight(x, z);
@@ -167,6 +192,26 @@ const buildGraphFromPostgisRoads = (roadRows) => {
     return newKey;
   };
 
+  const addTrackedEdge = (u, v, kind = 'main') => {
+    if (u === v) return;
+    const w = distance3D(coords3D[u], coords3D[v]);
+    addEdge(graph, u, v, w);
+    const k = edgeKey(u, v);
+    if (!edgeMeta.has(k)) {
+      edges.push([u, v]);
+      edgeMeta.set(k, kind);
+    }
+  };
+
+  const splitTrackedEdge = (u, v, nodeKey) => {
+    if (nodeKey === u || nodeKey === v) return;
+    const kind = edgeMeta.get(edgeKey(u, v)) || 'main';
+    removeEdge(graph, edges, u, v);
+    edgeMeta.delete(edgeKey(u, v));
+    addTrackedEdge(u, nodeKey, kind);
+    addTrackedEdge(nodeKey, v, kind);
+  };
+
   const mainRows = [];
   const walkRows = [];
 
@@ -181,7 +226,7 @@ const buildGraphFromPostgisRoads = (roadRows) => {
     else mainRows.push(row);
   }
 
-  const ingestLineRows = (rows, recordEndpoints = false) => {
+  const ingestLineRows = (rows, kind) => {
     for (const row of rows) {
       const pts = row.geojson.coordinates;
       const lineKeys = [];
@@ -193,66 +238,100 @@ const buildGraphFromPostgisRoads = (roadRows) => {
         const currKey = findOrCreateNode(x, z);
         lineKeys.push(currKey);
         if (prevKey && prevKey !== currKey) {
-          const w = distance3D(coords3D[prevKey], coords3D[currKey]);
-          addEdge(graph, prevKey, currKey, w);
-          edges.push([prevKey, currKey]);
+          addTrackedEdge(prevKey, currKey, kind);
         }
         prevKey = currKey;
       }
 
-      if (recordEndpoints && lineKeys.length >= 2) {
+      if (kind === 'walkway' && lineKeys.length >= 2) {
         walkwayEndpoints.push(lineKeys[0], lineKeys[lineKeys.length - 1]);
       }
     }
   };
 
-  ingestLineRows(mainRows, false);
+  // 1. Nạp toàn bộ đường chính & đường vành đai + xuyên tâm
+  ingestLineRows(mainRows, 'main');
 
+  // 2. Cắt giao điểm thực sự giữa các tuyến đường chính (ngã tư / ngã ba)
+  const mainSnapshot = [...edges];
+  for (let i = 0; i < mainSnapshot.length; i++) {
+    for (let j = i + 1; j < mainSnapshot.length; j++) {
+      const [u1, v1] = mainSnapshot[i];
+      const [u2, v2] = mainSnapshot[j];
+      if (u1 === u2 || u1 === v2 || v1 === u2 || v1 === v2) continue;
+      const hit = intersectSegments2D(coords3D[u1], coords3D[v1], coords3D[u2], coords3D[v2]);
+      if (hit) {
+        const ixKey = findOrCreateNode(hit.x, hit.z);
+        splitTrackedEdge(u1, v1, ixKey);
+        splitTrackedEdge(u2, v2, ixKey);
+      }
+    }
+  }
+
+  // Snap các đầu mút đường chính nằm sát nhau (<= 2.0m)
   for (const nodeKey of [...nodeKeys]) {
     const [px, , pz] = coords3D[nodeKey];
     for (const [u, v] of [...edges]) {
       if (u === nodeKey || v === nodeKey) continue;
       const proj = projectPointOnSegment2D(px, pz, coords3D[u], coords3D[v]);
       if (proj.dist2D <= JUNCTION_SNAP_TOLERANCE_M) {
-        splitEdgeWithNode(coords3D, graph, edges, u, v, nodeKey);
+        splitTrackedEdge(u, v, nodeKey);
       }
     }
   }
 
-  ingestLineRows(walkRows, true);
+  // 3. Nạp các lối đi bộ cong giữa các vòng mộ (TD-WALK-*)
+  ingestLineRows(walkRows, 'walkway');
+
+  // 4. Nối 2 đầu mút của mọi lối đi bộ cong vuông góc vào đúng đường chính (KHÔNG xuyên qua Tượng Đài!)
+  const mainEdgesOnly = () => edges.filter(([u, v]) => edgeMeta.get(edgeKey(u, v)) === 'main');
 
   for (const endKey of walkwayEndpoints) {
     const [px, , pz] = coords3D[endKey];
     let bestSnap = null;
 
-    for (const [u, v] of edges) {
+    for (const [u, v] of mainEdgesOnly()) {
       if (u === endKey || v === endKey) continue;
       const proj = projectPointOnSegment2D(px, pz, coords3D[u], coords3D[v]);
-      if (proj.dist2D <= WALKWAY_ENDPOINT_SNAP_M && (!bestSnap || proj.dist2D < bestSnap.dist2D)) {
+      if (proj.dist2D > WALKWAY_ENDPOINT_SNAP_M) continue;
+
+      // Không cho nối lối đi bộ băng xuyên qua khu vực chân cầu thang Tượng Đài
+      const monProj = projectPointOnSegment2D(
+        MONUMENT_CENTER.x,
+        MONUMENT_CENTER.z,
+        [px, 0, pz],
+        [proj.qx, 0, proj.qz]
+      );
+      if (monProj.dist2D < MONUMENT_SAFE_RADIUS_M - 0.4) continue;
+
+      if (!bestSnap || proj.dist2D < bestSnap.dist2D) {
         bestSnap = { u, v, ...proj };
       }
     }
 
     if (bestSnap) {
       const snapKey = findOrCreateNode(bestSnap.qx, bestSnap.qz);
+      splitTrackedEdge(bestSnap.u, bestSnap.v, snapKey);
       if (snapKey !== endKey) {
-        addEdge(graph, endKey, snapKey, distance3D(coords3D[endKey], coords3D[snapKey]));
-        edges.push([endKey, snapKey]);
+        addTrackedEdge(endKey, snapKey, 'walkway');
       }
-      splitEdgeWithNode(coords3D, graph, edges, bestSnap.u, bestSnap.v, snapKey);
     }
   }
 
-  return { coords3D, graph, nodeKeys, edges };
+  return { coords3D, graph, nodeKeys, edges, edgeMeta, edgeKey };
 };
 
-const findCandidateRoadProjections = (coords3D, edges, point, maxCandidates = 14) => {
+const findCandidateRoadProjections = (coords3D, edges, point, maxCandidates = 20) => {
   const px = point[0];
   const pz = point[2];
   const candidates = [];
 
   for (const [u, v] of edges) {
     const proj = projectPointOnSegment2D(px, pz, coords3D[u], coords3D[v]);
+    // Loại bỏ các điểm chiếu nằm lọt bên trong chân cầu thang Tượng Đài
+    const distToMonument = Math.hypot(proj.qx - MONUMENT_CENTER.x, proj.qz - MONUMENT_CENTER.z);
+    if (distToMonument < MONUMENT_SAFE_RADIUS_M - 0.5) continue;
+
     candidates.push({ u, v, qx: proj.qx, qz: proj.qz, dist2D: proj.dist2D });
   }
 
@@ -301,11 +380,11 @@ const resolveMainGateStartPoint = (coords3D, nodeKeys) => {
     }
   }
   if (gateCoord) return [...gateCoord];
-  const fallback = DEFAULT_NETWORK_NODES.GATE || [0, 62];
+  const fallback = DEFAULT_NETWORK_NODES.GATE || [0, 50];
   return [fallback[0], Number(getTerrainHeight(fallback[0], fallback[1]).toFixed(2)), fallback[1]];
 };
 
-const densifyRoutePath = (routePath, stepMeters = 2.0) => {
+const densifyRoutePath = (routePath, stepMeters = 2.5) => {
   if (!Array.isArray(routePath) || routePath.length < 2) return routePath;
   const dense = [routePath[0]];
 
@@ -313,6 +392,7 @@ const densifyRoutePath = (routePath, stepMeters = 2.0) => {
     const [x1, , z1] = routePath[i];
     const [x2, , z2] = routePath[i + 1];
     const dist2D = Math.hypot(x2 - x1, z2 - z1);
+    if (dist2D < 0.05) continue;
     const steps = Math.max(1, Math.ceil(dist2D / stepMeters));
 
     for (let s = 1; s <= steps; s++) {
@@ -359,15 +439,15 @@ const loadCachedRoadRows = async () => {
 };
 
 /**
- * Nạp danh sách vật cản (tâm các lô mộ và công trình kiến trúc/tượng đài) để chặn đường đi xuyên vật thể.
+ * Nạp danh sách vật cản (tâm các lô mộ và công trình kiến trúc/tượng đài) để chặn tuyệt đối đường đi xuyên vật thể.
  */
 const loadCachedObstacles = async () => {
   const { value } = await spatialCache.getOrLoad(
     'routing:obstacles:raw',
     async () => {
       const obstacles = [
-        // Tượng đài trung tâm tại (0, -21.5) với quảng trường bán kính 7.8m
-        { type: 'MONUMENT', x: 0, z: -21.5, radius: 7.8 },
+        // Tượng đài trung tâm tại (0, -21.5) với bán kính 8.8m ôm trọn cầu thang lớn & nhỏ
+        { type: 'MONUMENT', x: MONUMENT_CENTER.x, z: MONUMENT_CENTER.z, radius: MONUMENT_SAFE_RADIUS_M },
       ];
 
       try {
@@ -387,7 +467,8 @@ const loadCachedObstacles = async () => {
           const x = Number(row.x);
           const z = Number(row.z);
           if (Number.isFinite(x) && Number.isFinite(z)) {
-            obstacles.push({ type: 'GRAVE', x, z, radius: 1.05 });
+            // Bán kính 1.55m chặn hoàn toàn đường đi lách xuyên qua khe hẹp giữa các ngôi mộ
+            obstacles.push({ type: 'GRAVE', x, z, radius: 1.55 });
           }
         }
 
@@ -396,7 +477,7 @@ const loadCachedObstacles = async () => {
           const x = Number(row.x);
           const z = Number(row.z);
           if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
-          const radius = id.startsWith('HT-MON') ? 7.8 : id.startsWith('HT-BLD') ? 4.2 : 1.5;
+          const radius = id.startsWith('HT-MON') ? MONUMENT_SAFE_RADIUS_M : id.startsWith('HT-BLD') ? 4.8 : 2.2;
           obstacles.push({ type: 'INFRA', x, z, radius });
         }
       } catch (err) {
@@ -474,19 +555,26 @@ const calculateShortestRoute3D = async ({ targetX, targetZ, startNode = 'GATE' }
       coords3D.START = startPoint;
       addEdge(graph, 'START', startSnap, distance3D(startPoint, coords3D[startSnap]));
 
-      // Lọc các ứng viên đường tiếp cận quanh mộ: ưu tiên tuyệt đối lối đi không xuyên qua mộ khác/tượng đài
-      const targetCandidates = findCandidateRoadProjections(coords3D, edges, targetPoint, 14);
+      // Lọc các ứng viên đường tiếp cận quanh mộ:
+      // 1) Tuyệt đối ưu tiên đường KHÔNG cắt xuyên mộ hàng xóm / cầu thang Tượng Đài
+      // 2) Phạt cực nặng (x120) nếu rời đường > 1.8m để bắt buộc đi bám đường & lối đi bộ đến tận sát mộ
+      const targetCandidates = findCandidateRoadProjections(coords3D, edges, targetPoint, 20);
       const collisionFreeCandidates = targetCandidates.filter(
         (c) => !segmentHitsObstacle(c.qx, c.qz, tx, tz, obstacles, tx, tz)
       );
+      const closeCollisionFree = collisionFreeCandidates.filter((c) => c.dist2D <= 3.2);
       const candidatePool =
-        collisionFreeCandidates.length > 0 ? collisionFreeCandidates : targetCandidates;
+        closeCollisionFree.length > 0
+          ? closeCollisionFree
+          : collisionFreeCandidates.length > 0
+            ? collisionFreeCandidates
+            : targetCandidates;
 
       let bestScore = Infinity;
 
       for (let i = 0; i < candidatePool.length; i++) {
         const cand = candidatePool[i];
-        if (cand.dist2D > 5.0 && result !== null) break;
+        if (cand.dist2D > 4.2 && result !== null) break;
 
         const trialCoords = { ...coords3D };
         const trialGraph = Object.fromEntries(
@@ -501,7 +589,7 @@ const calculateShortestRoute3D = async ({ targetX, targetZ, startNode = 'GATE' }
         trialCoords.TARGET = frontStop;
 
         const walkStepDist = distance3D(trialCoords[snapKey], frontStop);
-        const offRoadPenalty = walkStepDist > 1.8 ? (walkStepDist - 1.8) * 18 : 0;
+        const offRoadPenalty = walkStepDist > 1.6 ? (walkStepDist - 1.6) * 120 : 0;
         addEdge(trialGraph, snapKey, 'TARGET', walkStepDist + offRoadPenalty);
 
         const attempt = runDijkstra(trialGraph, trialCoords, 'START', 'TARGET');
@@ -536,7 +624,7 @@ const calculateShortestRoute3D = async ({ targetX, targetZ, startNode = 'GATE' }
     routeSource,
     nearestNetworkNode: nearestNode,
     routeNodes: result.pathKeys,
-    routePath: densifyRoutePath(result.routePath, 2.0),
+    routePath: densifyRoutePath(result.routePath, 2.5),
     distanceMeters: result.distanceMeters,
     elevationGain,
     estimatedMinutes,
